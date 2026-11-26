@@ -1,0 +1,146 @@
+diff --git a/cvat-ui/src/components/annotation-page/styles.scss b/cvat-ui/src/components/annotation-page/styles.scss
+index 64eb547..df5f2a6 100644
+--- a/cvat-ui/src/components/annotation-page/styles.scss
++++ b/cvat-ui/src/components/annotation-page/styles.scss
+@@ -84,6 +84,17 @@
+                 fill: $info-icon-color;
+             }
+         }
++
++        &.cvat-annotation-header-autolabel-button {
++            width: auto;
++            min-width: $grid-unit-size * 7;
++            padding: 0 4px;
++            color: #1677ff;
++
++            &:hover {
++                color: #0958d9;
++            }
++        }
+     }
+ 
+     .cvat-annotation-header-left-group {
+diff --git a/cvat-ui/src/components/annotation-page/top-bar/right-group.tsx b/cvat-ui/src/components/annotation-page/top-bar/right-group.tsx
+index 45bdc2e..ffbe0b4 100644
+--- a/cvat-ui/src/components/annotation-page/top-bar/right-group.tsx
++++ b/cvat-ui/src/components/annotation-page/top-bar/right-group.tsx
+@@ -12,6 +12,7 @@ import Modal from 'antd/lib/modal';
+ import notification from 'antd/lib/notification';
+ 
+ import { FilterIcon, FullscreenIcon, GuideIcon } from 'icons';
++import AutoLabelButton from 'components/common/auto-label-button';
+ import config from 'config';
+ import {
+     DimensionType, Job, JobStage, JobState,
+@@ -107,6 +108,12 @@ function RightGroup(props: Props): JSX.Element {
+ 
+     return (
+         <Col className='cvat-annotation-header-right-group'>
++            <AutoLabelButton
++                taskId={jobInstance.taskId}
++                jobId={jobInstance.id}
++                jobInstance={jobInstance}
++                variant='annotation'
++            />
+             <Button
+                 type='link'
+                 className='cvat-annotation-header-fullscreen-button cvat-annotation-header-button'
+diff --git a/cvat-ui/src/components/jobs-page/actions-menu-items.tsx b/cvat-ui/src/components/jobs-page/actions-menu-items.tsx
+index 118407f..ecfb5df 100644
+--- a/cvat-ui/src/components/jobs-page/actions-menu-items.tsx
++++ b/cvat-ui/src/components/jobs-page/actions-menu-items.tsx
+@@ -8,6 +8,7 @@ import { LoadingOutlined } from '@ant-design/icons';
+ import { usePlugins } from 'utils/hooks';
+ import { CVATMenuEditLabel } from 'components/common/cvat-menu-edit-label';
+ import { LabelWithCountHOF } from 'components/common/label-with-count';
++import { openAutoLabelDashboard } from 'components/common/auto-label-button';
+ import { Job, JobType } from 'cvat-core-wrapper';
+ 
+ interface MenuItemsData {
+@@ -32,6 +33,7 @@ enum MenuKeys {
+     EDIT_STATE = 'edit_state',
+     EDIT_STAGE = 'edit_stage',
+     EXPORT_JOB = 'export_job',
++    AUTO_LABEL = 'open_super_ultra_autolabel',
+     DELETE = 'delete',
+     GO_TO_PARENT = 'go_to_parent',
+     GO_TO_REPLICAS = 'go_to_replicas',
+@@ -143,6 +145,13 @@ export default function JobActionsItems(
+         disabled: isDisabled(MenuKeys.EXPORT_JOB),
+     }, 60]);
+ 
++    menuItems.push([{
++        key: MenuKeys.AUTO_LABEL,
++        onClick: () => openAutoLabelDashboard(taskId, jobId),
++        label: withCount('Auto Label Dashboard', MenuKeys.AUTO_LABEL),
++        disabled: isDisabled(MenuKeys.AUTO_LABEL),
++    }, 65]);
++
+     if (onMergeConsensusJob) {
+         menuItems.push([{
+             key: MenuKeys.MERGE_SPECIFIC_CONSENSUS_JOBS,
+diff --git a/cvat-ui/src/components/task-page/styles.scss b/cvat-ui/src/components/task-page/styles.scss
+index 51163f8..0be90fd 100644
+--- a/cvat-ui/src/components/task-page/styles.scss
++++ b/cvat-ui/src/components/task-page/styles.scss
+@@ -104,6 +104,12 @@
+ 
+ .cvat-task-top-bar {
+     margin: $grid-unit-size * 2 0;
++
++    .cvat-task-top-bar-actions {
++        display: flex;
++        align-items: center;
++        gap: $grid-unit-size;
++    }
+ }
+ 
+ .cvat-task-preview-wrapper {
+diff --git a/cvat-ui/src/components/task-page/top-bar.tsx b/cvat-ui/src/components/task-page/top-bar.tsx
+index 0e000d2..86f946f 100644
+--- a/cvat-ui/src/components/task-page/top-bar.tsx
++++ b/cvat-ui/src/components/task-page/top-bar.tsx
+@@ -10,6 +10,7 @@ import { LeftOutlined, MoreOutlined } from '@ant-design/icons';
+ import Button from 'antd/lib/button';
+ import Text from 'antd/lib/typography/Text';
+ import TaskActionsComponent from 'components/tasks-page/actions-menu';
++import AutoLabelButton from 'components/common/auto-label-button';
+ 
+ import { Task } from 'cvat-core-wrapper';
+ 
+@@ -47,7 +48,8 @@ export default function DetailsComponent(props: DetailsComponentProps): JSX.Elem
+                     </Button>
+                 )}
+             </Col>
+-            <Col>
++            <Col className='cvat-task-top-bar-actions'>
++                <AutoLabelButton taskId={taskInstance.id} variant='task' />
+                 <TaskActionsComponent
+                     taskInstance={taskInstance}
+                     onUpdateTask={onUpdateTask}
+diff --git a/cvat-ui/src/components/tasks-page/actions-menu-items.tsx b/cvat-ui/src/components/tasks-page/actions-menu-items.tsx
+index 2bc7fae..aaeb8da 100644
+--- a/cvat-ui/src/components/tasks-page/actions-menu-items.tsx
++++ b/cvat-ui/src/components/tasks-page/actions-menu-items.tsx
+@@ -7,6 +7,7 @@ import { LoadingOutlined } from '@ant-design/icons';
+ import { MenuProps } from 'antd/lib/menu';
+ import { usePlugins } from 'utils/hooks';
+ import { LabelWithCountHOF } from 'components/common/label-with-count';
++import { openAutoLabelDashboard } from 'components/common/auto-label-button';
+ import { CVATMenuEditLabel } from '../common/cvat-menu-edit-label';
+ 
+ interface MenuItemsData {
+@@ -85,6 +86,13 @@ export default function TaskActionsItems(menuItemsData: MenuItemsData, taskMenuP
+         label: withCount('Automatic annotation', 'run_auto_annotation'),
+     }, 30]);
+ 
++    menuItems.push([{
++        key: 'open_super_ultra_autolabel',
++        onClick: () => openAutoLabelDashboard(taskId),
++        label: withCount('Auto Label Dashboard', 'open_super_ultra_autolabel'),
++        disabled: isDisabled('open_super_ultra_autolabel'),
++    }, 35]);
++
+     menuItems.push([{
+         key: 'backup_task',
+         onClick: onBackupTask,

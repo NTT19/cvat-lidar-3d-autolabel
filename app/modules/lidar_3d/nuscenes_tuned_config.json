@@ -1,0 +1,154 @@
+{
+  "class_priors": {
+    "car": [
+      4.617,
+      1.979,
+      1.641
+    ],
+    "truck": [
+      6.418,
+      2.339,
+      2.558
+    ],
+    "bus": [
+      10.909,
+      2.908,
+      3.374
+    ],
+    "trailer": [
+      14.01,
+      2.33,
+      3.889
+    ],
+    "construction_vehicle": [
+      4.549,
+      2.525,
+      2.347
+    ],
+    "pedestrian": [
+      0.756,
+      0.677,
+      1.752
+    ],
+    "motorcycle": [
+      2.072,
+      0.715,
+      1.633
+    ],
+    "bicycle": [
+      1.807,
+      0.646,
+      1.223
+    ],
+    "traffic_cone": [
+      0.455,
+      0.466,
+      0.734
+    ],
+    "barrier": [
+      0.621,
+      2.073,
+      1.054
+    ]
+  },
+  "size_bounds": {
+    "car": [
+      0.82,
+      1.18
+    ],
+    "truck": [
+      0.72,
+      1.55
+    ],
+    "bus": [
+      0.68,
+      1.32
+    ],
+    "trailer": [
+      0.5,
+      1.15
+    ],
+    "construction_vehicle": [
+      0.78,
+      1.65
+    ],
+    "pedestrian": [
+      0.72,
+      1.28
+    ],
+    "motorcycle": [
+      0.65,
+      1.2
+    ],
+    "bicycle": [
+      0.8,
+      1.25
+    ],
+    "traffic_cone": [
+      0.7,
+      1.4
+    ],
+    "barrier": [
+      0.6,
+      1.6
+    ]
+  },
+  "conf_thresholds": {
+    "car": 0.18,
+    "truck": 0.3,
+    "bus": 0.22,
+    "trailer": 0.3,
+    "construction_vehicle": 0.22,
+    "pedestrian": 0.12,
+    "motorcycle": 0.14,
+    "bicycle": 0.4,
+    "traffic_cone": 0.08,
+    "barrier": 0.06
+  },
+  "use_mask_classes": [],
+  "enable_pose_branch": true,
+  "enable_anti_flip": true,
+  "enable_temporal_tracking": true,
+  "enable_monocular_fallback": true,
+  "enable_barrier_split": true,
+  "enable_rider_coupling": true,
+  "ego_exclusion_radius_m": 1.5,
+  "ground_cell_size_m": 4.0,
+  "ground_dist_thresh_m": 0.18,
+  "dbscan_eps_vehicle": 0.65,
+  "dbscan_eps_vru": 0.45,
+  "dbscan_eps_small": 0.35,
+  "min_cluster_pts_large": 3,
+  "min_cluster_pts_small": 2,
+  "reproj_iou_gate_vehicle": 0.12,
+  "reproj_iou_gate_other": 0.08,
+  "reproj_refine_weight": 1.0,
+  "inlier_refine_weight": 0.25,
+  "monocular_min_conf": 0.4,
+  "nms_bev_iou_same": 0.05,
+  "nms_bev_ios_same": 0.18,
+  "nms_bev_iou_cross": 0.05,
+  "nms_bev_ios_cross": 0.2,
+  "enable_sequence_tracking": true,
+  "max_track_age": 3,
+  "static_disp_thresh_m": 0.8,
+  "static_speed_thresh_mps": 0.45,
+  "gap_fill_max_frames": 2,
+  "single_frame_min_conf": 0.34,
+  "max_vehicle_yaw_rate_deg": 25.0,
+  "track_match_dist_m": 3.0,
+  "track_ema_alpha": 0.55,
+  "barrier_split_len_m": 2.65,
+  "barrier_seg_len_m": 1.55,
+  "enable_global_vehicle_components": true,
+  "global_comp_eps_m": 0.55,
+  "global_comp_min_pts": 15,
+  "global_comp_max_len_m": 16.0,
+  "global_comp_max_wid_m": 6.5,
+  "trunc_border_px": 20.0,
+  "include_heading_pointer": false,
+  "enable_lidar_first_vehicles": true,
+  "lidar_first_min_pts": 15,
+  "lidar_first_voxel_res_m": 0.2,
+  "lidar_first_dense_pts": 40
+}

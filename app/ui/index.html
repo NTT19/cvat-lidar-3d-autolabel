@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CVAT 3D LiDAR Auto-Labeling Tool</title>
+  <script>if (window.location.pathname === "/autolabel") { window.location.replace("/autolabel/" + window.location.search + window.location.hash); }</script>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>CVAT 3D LiDAR Auto-Labeling Tool</h1>
+      <p class="subtitle">3D Point Cloud Cuboid Auto-Labeling — Pose-Frustum-3D · nuScenes · 360° LiDAR-Only</p>
+    </div>
+    <div class="header-actions">
+      <button id="toggleSettingsBtn" class="btn btn-secondary" type="button">Connection &amp; API Settings</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Collapsible Settings Panel -->
+    <section id="settingsPanel" class="card hidden">
+      <div class="card-header">
+        <h2>CVAT &amp; Compute Settings</h2>
+        <span class="hint">Stored locally in root <code>.env</code>; secrets are masked and never exposed to the browser or CVAT UI.</span>
+      </div>
+      <div class="grid-3">
+        <label class="field">
+          <span>CVAT Host URL</span>
+          <input id="cfgCvatHost" type="url" placeholder="http://localhost:8080" />
+        </label>
+        <label class="field">
+          <span>CVAT Username</span>
+          <input id="cfgCvatUser" type="text" placeholder="admin" />
+        </label>
+        <label class="field">
+          <span>CVAT Password <small id="cfgPassMask"></small></span>
+          <input id="cfgCvatPass" type="password" placeholder="Leave blank to keep existing" />
+        </label>
+        <label class="field">
+          <span>CVAT API Token <small id="cfgTokenMask"></small></span>
+          <input id="cfgCvatToken" type="password" placeholder="Optional Token instead of password" />
+        </label>
+        <label class="field">
+          <span>CVAT Organization (optional)</span>
+          <input id="cfgCvatOrg" type="text" placeholder="e.g. cohort-5a" />
+        </label>
+        <label class="field">
+          <span>Compute Device</span>
+          <select id="cfgDevice">
+            <option value="auto">auto (MPS / CUDA / CPU)</option>
+            <option value="mps">mps (Apple Silicon)</option>
+            <option value="cuda">cuda (NVIDIA GPU)</option>
+            <option value="cpu">cpu</option>
+          </select>
+        </label>
+      </div>
+      <div class="row-actions">
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
+        <span id="settingsFeedback" class="status-text"></span>
+      </div>
+    </section>
+
+    <!-- Card 1: Task Information -->
+    <section class="card">
+      <div class="card-header">
+        <h2>1. Task Information</h2>
+        <div class="inline-form">
+          <label class="inline-field">
+            <span>Task ID</span>
+            <input id="inputTaskId" type="number" min="1" placeholder="e.g. 42" />
+          </label>
+          <label class="inline-field">
+            <span>Job ID (optional)</span>
+            <input id="inputJobId" type="number" min="1" placeholder="auto-resolves task" />
+          </label>
+          <button id="inspectTaskBtn" class="btn btn-primary" type="button">Load CVAT Task</button>
+        </div>
+      </div>
+
+      <div id="taskWarnings" class="alert-list"></div>
+
+      <div class="stats-grid" id="taskInfoGrid">
+        <div class="stat"><span class="stat-label">Task Name</span><strong id="tiName">—</strong></div>
+        <div class="stat"><span class="stat-label">Task / Job ID</span><strong id="tiIds">—</strong></div>
+        <div class="stat"><span class="stat-label">Frames / Images</span><strong id="tiFrames">—</strong></div>
+        <div class="stat"><span class="stat-label">Available Data Types</span><strong id="tiDataTypes">—</strong></div>
+        <div class="stat"><span class="stat-label">Existing Annotations</span><strong id="tiExisting">—</strong></div>
+        <div class="stat"><span class="stat-label">Compute Device</span><strong id="tiDevice">—</strong></div>
+      </div>
+
+      <div class="labels-box">
+        <span class="stat-label">Available CVAT Labels:</span>
+        <div id="tiLabels" class="badge-list"><span class="muted">Load a CVAT task to inspect labels.</span></div>
+      </div>
+    </section>
+
+    <!-- Card 2: Data Configuration -->
+    <section class="card">
+      <div class="card-header">
+        <h2>2. Data Configuration</h2>
+        <span class="hint">3D Point Cloud / LiDAR Cuboid pipeline (Pose-Frustum-3D Dual-Branch, nuScenes 6-cam LiDAR-First, 360° LiDAR-Only fallback).</span>
+      </div>
+
+      <div class="grid-3">
+        <label class="field">
+          <span>Data Type</span>
+          <select id="cfgDataType"></select>
+          <small class="help-text">Detected from CVAT task dimension/mode. Determines which annotation tools apply.</small>
+        </label>
+
+        <label class="field">
+          <span>Annotation Method</span>
+          <select id="cfgMethod"></select>
+          <small id="methodDescription" class="help-text">Select the target annotation representation.</small>
+        </label>
+
+        <label class="field">
+          <span>Inference Backend</span>
+          <select id="cfgBackend">
+            <option value="local">Local Models (On-Machine PyTorch/YOLO)</option>
+          </select>
+          <small id="backendHelp" class="help-text">Runs on-machine local PyTorch/YOLO models only.</small>
+        </label>
+      </div>
+
+      <div id="capabilityNotice" class="alert alert-warn hidden"></div>
+
+      <div class="model-panel">
+        <label class="field model-select-field">
+          <span>Model</span>
+          <select id="cfgModel"></select>
+          <small id="modelNotes" class="help-text">Select installed weights or confirm download when required.</small>
+        </label>
+        <div id="modelMetaBox" class="model-meta"></div>
+        <div id="modelDownloadBox" class="download-box hidden">
+          <button id="downloadModelBtn" class="btn btn-secondary" type="button">Download Model Weights</button>
+          <button id="deleteModelBtn" class="btn btn-danger-outline hidden" type="button">Delete Local Copy</button>
+          <div id="downloadProgressText" class="status-text"></div>
+        </div>
+      </div>
+
+      <div class="subcard">
+        <h3>Method Parameters</h3>
+        <div id="paramsContainer" class="params-grid">
+          <p class="muted">Inspect a task and choose a method to view configurable parameters.</p>
+        </div>
+      </div>
+
+      <div class="row-actions">
+        <label class="inline-field">
+          <span>Frame Range (optional CSV/slice, blank = all active frames)</span>
+          <input id="cfgFrameSubset" type="text" placeholder="e.g. 0,1,2 or 0-19" />
+        </label>
+        <button id="preflightBtn" class="btn btn-secondary" type="button">Check Compatibility (Pre-Flight)</button>
+      </div>
+      <div id="preflightResult" class="alert hidden"></div>
+    </section>
+
+    <!-- Card 3: Processing -->
+    <section class="card">
+      <div class="card-header">
+        <h2>3. Processing</h2>
+        <div class="row-actions">
+          <button id="startJobBtn" class="btn btn-primary" type="button" disabled>Start Auto-Labeling</button>
+          <button id="stopJobBtn" class="btn btn-danger" type="button" disabled>Stop</button>
+        </div>
+      </div>
+
+      <div class="progress-wrap">
+        <progress id="jobProgressBar" value="0" max="100"></progress>
+        <span id="jobProgressPct">0%</span>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat"><span class="stat-label">State</span><strong id="procState">idle</strong></div>
+        <div class="stat"><span class="stat-label">Current Frame</span><strong id="procCurrent">—</strong></div>
+        <div class="stat"><span class="stat-label">Succeeded Frames</span><strong id="procSuccess">0</strong></div>
+        <div class="stat"><span class="stat-label">Failed Frames</span><strong id="procFailed">0</strong></div>
+        <div class="stat"><span class="stat-label">Generated Predictions</span><strong id="procGenerated">0</strong></div>
+        <div class="stat"><span class="stat-label">Job ID</span><strong id="procJobId">—</strong></div>
+      </div>
+
+      <details id="procErrorDetails" class="hidden">
+        <summary>Error &amp; Frame Failure Details</summary>
+        <pre id="procErrorLog"></pre>
+      </details>
+    </section>
+
+    <!-- Card 4: Result & Non-Destructive Upload -->
+    <section class="card">
+      <div class="card-header">
+        <h2>4. Result &amp; Non-Destructive Upload</h2>
+        <span id="resSummaryBadge" class="badge muted">No results yet</span>
+      </div>
+
+      <div class="alert alert-info">
+        <strong>CVAT Safety Reminder:</strong> Save any unsaved edits in the CVAT tab before uploading. After upload completes, reload the CVAT tab to review generated annotations. Existing human annotations are preserved by default.
+      </div>
+
+      <div id="validationBox" class="alert hidden"></div>
+
+      <div class="preview-section">
+        <div class="preview-controls">
+          <label class="inline-field">
+            <span>Preview Frame</span>
+            <select id="previewFrameSelect"></select>
+          </label>
+          <span class="hint">Showing bounded sample previews (at most 20 representative frames).</span>
+        </div>
+        <div id="previewImageWrap" class="preview-wrap hidden">
+          <img id="previewImage" alt="Annotation preview" />
+        </div>
+      </div>
+
+      <div class="upload-panel">
+        <label class="field">
+          <span>Annotation Merge Strategy</span>
+          <select id="cfgMergeMode">
+            <option value="safe_append">Safe Append (Default — preserve all manual/auto boxes, skip IoU duplicates)</option>
+            <option value="skip_annotated_frames">Skip Annotated Frames (do not touch frames with any existing annotations)</option>
+            <option value="replace_auto_only">Replace Auto-Only (replace prior source="auto" annotations only; never delete manual work)</option>
+          </select>
+        </label>
+        <div class="row-actions">
+          <button id="uploadBtn" class="btn btn-primary" type="button" disabled>Upload to Original CVAT Task</button>
+          <button id="rollbackBtn" class="btn btn-danger-outline" type="button" disabled>Undo Last Auto-Label Upload</button>
+        </div>
+      </div>
+
+      <div id="uploadFeedback" class="alert hidden"></div>
+    </section>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>

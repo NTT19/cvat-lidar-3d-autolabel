@@ -1,0 +1,26 @@
+# Core Web Server & API
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.0.0
+
+# CVAT Integration
+cvat-sdk==2.82.0
+
+# ML / Inference & Tracking
+ultralytics>=8.3.0
+opencv-python>=4.8.0
+numpy>=1.26.0
+scipy>=1.11.0
+scikit-learn>=1.3.0
+matplotlib>=3.7.0
+pillow>=10.0.0
+lap>=0.5.12
+ftfy>=6.1.0
+regex>=2023.0.0
+tqdm>=4.65.0
+
+# HTTP & Config Utilities
+httpx>=0.27.0
+requests>=2.31.0
+python-dotenv>=1.0.0
+pyyaml>=6.0.0

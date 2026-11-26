@@ -1,0 +1,54 @@
+{
+  "models": [
+    {
+      "id": "pose_frustum_dual_branch",
+      "name": "Pose-Frustum-3D Dual-Branch (YOLOv8s-Seg + YOLOv8s-Pose + LiDAR)",
+      "family": "pose_frustum_3d",
+      "methods": ["detection_3d"],
+      "relative_path": "weights/yolov8s-seg.pt",
+      "size_mb": 22.8,
+      "min_vram_gb": 2.0,
+      "license": "AGPL-3.0",
+      "download_url": "",
+      "requires_download_confirm": false,
+      "bundled": true,
+      "preinstalled_source": "",
+      "notes": "Integrated Pose-Frustum-3D Dual-Branch engine (Branch A: L-Shape vehicles; Branch B: Pose-Guided 3D VRU + 3D MOT) with automatic LiDAR-only fallback when context images are absent.",
+      "dependencies": [
+        {
+          "id": "yolov8s_pose_frustum",
+          "name": "YOLOv8s-Pose (Pose-Frustum Branch B)",
+          "relative_path": "weights/yolov8s-pose.pt",
+          "size_mb": 22.4,
+          "download_url": "",
+          "requires_download_confirm": false
+        }
+      ]
+    },
+    {
+      "id": "yolov8s_worldv2",
+      "name": "YOLOv8s-Worldv2 (Open-Vocabulary + CLIP)",
+      "family": "ultralytics_world",
+      "methods": ["detection_3d"],
+      "relative_path": "weights/yolov8s-worldv2.pt",
+      "size_mb": 25.0,
+      "min_vram_gb": 2.5,
+      "license": "AGPL-3.0",
+      "download_url": "",
+      "requires_download_confirm": false,
+      "bundled": true,
+      "preinstalled_source": "",
+      "notes": "Open-vocabulary detector + offline CLIP ViT-B-32 used by the nuScenes 3D pipeline for traffic cones, barriers, trailers, and construction vehicles.",
+      "dependencies": [
+        {
+          "id": "clip_vit_b32",
+          "name": "CLIP ViT-B-32",
+          "relative_path": "weights/clip/ViT-B-32.pt",
+          "size_mb": 338.0,
+          "download_url": "",
+          "requires_download_confirm": false
+        }
+      ]
+    }
+  ]
+}

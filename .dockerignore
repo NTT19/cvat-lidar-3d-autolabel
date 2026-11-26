@@ -1,0 +1,17 @@
+.venv/
+.git/
+.backups/
+.ultralytics/
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+.DS_Store
+.env
+weights/
+workspaces/
+datasets/
+tests/
+docs/
+scripts/
+cvat-ui-integration/
+pose-frustum-3d/

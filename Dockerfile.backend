@@ -1,0 +1,52 @@
+FROM python:3.11-slim
+
+ARG TORCH_VARIANT=cpu
+ARG TORCH_INDEX_URL=""
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    YOLO_AUTOINSTALL=false \
+    PYTORCH_ENABLE_MPS_FALLBACK=1 \
+    YOLO_CONFIG_DIR=/tmp/.ultralytics \
+    AUTOLABEL_HOST=0.0.0.0 \
+    AUTOLABEL_PORT=8766
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 \
+    libglib2.0-0 \
+    libsm6 \
+    libxext6 \
+    libgomp1 \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+
+RUN python -m pip install --upgrade pip setuptools wheel && \
+    if [ -n "$TORCH_INDEX_URL" ]; then \
+        pip install --no-cache-dir --index-url "$TORCH_INDEX_URL" torch torchvision; \
+    elif [ "$TORCH_VARIANT" != "cpu" ]; then \
+        pip install --no-cache-dir --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" torch torchvision; \
+    else \
+        pip install --no-cache-dir torch torchvision; \
+    fi && \
+    pip install --no-cache-dir "opencv-python-headless>=4.8.0" && \
+    grep -vE '^(lap|opencv-python)\b' /app/requirements.txt > /tmp/requirements-docker.txt && \
+    pip install --no-cache-dir -r /tmp/requirements-docker.txt && \
+    rm -f /tmp/requirements-docker.txt && \
+    (pip install --no-cache-dir --only-binary=:all: "lap>=0.5.12" || true) && \
+    (pip install --no-cache-dir --no-deps https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip || true)
+
+COPY app /app/app
+
+RUN mkdir -p /app/weights /app/workspaces /tmp/.ultralytics
+
+EXPOSE 8766
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8766/api/health || exit 1
+
+CMD ["python", "-m", "app.main", "serve", "--host", "0.0.0.0", "--port", "8766"]

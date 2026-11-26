@@ -1,0 +1,40 @@
+services:
+  cvat_ui:
+    image: "${CVAT_AUTOLABEL_UI_IMAGE:-sual/cvat-ui:v2.74.1-vf-autolabel}"
+
+  cvat_autolabel:
+    container_name: cvat_autolabel
+    image: "${CVAT_AUTOLABEL_BACKEND_IMAGE:-sual/cvat-lidar-3d-backend:latest}"
+    restart: always
+    depends_on:
+      - cvat_server
+    env_file:
+      - path: "${AUTOLABEL_ROOT:?Set AUTOLABEL_ROOT}/.env"
+        required: false
+    environment:
+      CVAT_HOST: "${AUTOLABEL_INTERNAL_CVAT_HOST:-http://cvat-server:8080}"
+      AUTOLABEL_HOST: "0.0.0.0"
+      AUTOLABEL_PORT: "8766"
+      AUTOLABEL_WORKSPACES_DIR: "/app/workspaces"
+      AUTOLABEL_MODELS_DIR: "/app/weights"
+      AUTOLABEL_ENV_FILE: "/app/workspaces/.env.docker"
+      AUTOLABEL_POSE_FRUSTUM_DIR: "/app/pose-frustum-3d"
+      AUTOLABEL_DEVICE: "${AUTOLABEL_DEVICE:-auto}"
+      YOLO_AUTOINSTALL: "false"
+      YOLO_CONFIG_DIR: "/tmp/.ultralytics"
+    volumes:
+      - "${AUTOLABEL_ROOT:?Set AUTOLABEL_ROOT}/weights:/app/weights"
+      - "${AUTOLABEL_ROOT:?Set AUTOLABEL_ROOT}/workspaces:/app/workspaces"
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.cvat-autolabel.loadbalancer.server.port: "8766"
+      traefik.http.routers.cvat-autolabel.rule: "Host(`${CVAT_HOST:-localhost}`) && PathPrefix(`/autolabel`)"
+      traefik.http.routers.cvat-autolabel.entrypoints: "web"
+      traefik.http.routers.cvat-autolabel.priority: "200"
+      traefik.http.routers.cvat-autolabel.middlewares: "autolabel-redirect-slash,autolabel-stripprefix"
+      traefik.http.middlewares.autolabel-redirect-slash.redirectregex.regex: "^(https?://[^/]+/autolabel)(\\?.*)?$$"
+      traefik.http.middlewares.autolabel-redirect-slash.redirectregex.replacement: "$${1}/$${2}"
+      traefik.http.middlewares.autolabel-redirect-slash.redirectregex.permanent: "false"
+      traefik.http.middlewares.autolabel-stripprefix.stripprefix.prefixes: "/autolabel"
+    networks:
+      - cvat

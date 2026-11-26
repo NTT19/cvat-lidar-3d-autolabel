@@ -1,0 +1,14 @@
+.venv/
+.env
+.backups/
+.ultralytics/
+workspaces/
+weights/*.pt
+weights/**/*.pt
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.DS_Store
+datasets/nuscenes/
+datasets/nuscenes_cvat/
