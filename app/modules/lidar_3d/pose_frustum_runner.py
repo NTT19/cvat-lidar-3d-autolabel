@@ -259,6 +259,8 @@ class CuboidPrediction3D:
     track_id: int
     occluded: bool
     attributes: Dict[str, str]
+    num_pts: int = 0
+    fit_quality: float = -1.0
 
 
 def box7_to_cvat_cuboid16(box_3d: np.ndarray) -> List[float]:
@@ -284,6 +286,26 @@ def box7_to_heading_cuboid16(box_3d: np.ndarray) -> List[float]:
         round(arrow_l, 4), 0.05, 0.05,
         0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
     ]
+
+
+def _observed_completeness(cluster: np.ndarray, box7: np.ndarray) -> float:
+    """Estimate BEV footprint completeness in [0, 1] from voxelized cluster span vs box (l, w)."""
+    if len(cluster) == 0:
+        return 0.0
+    vox_xy = _voxelize_bev_points(cluster[:, :2], res=0.20)
+    if len(vox_xy) < 3:
+        return 0.0
+    cx, cy = float(box7[0]), float(box7[1])
+    l, w = float(box7[3]), float(box7[4])
+    yaw = float(box7[6])
+    dxy = vox_xy - np.array([cx, cy], dtype=np.float64)
+    c, s = float(np.cos(-yaw)), float(np.sin(-yaw))
+    rot_x = c * dxy[:, 0] - s * dxy[:, 1]
+    rot_y = s * dxy[:, 0] + c * dxy[:, 1]
+    span_l = float(np.percentile(rot_x, 98) - np.percentile(rot_x, 2))
+    span_w = float(np.percentile(rot_y, 98) - np.percentile(rot_y, 2))
+    comp = min(1.0, span_l / max(l, 1e-3)) * min(1.0, span_w / max(w, 1e-3))
+    return float(np.clip(comp, 0.0, 1.0))
 
 
 def _voxelize_bev_points(pts_xy: np.ndarray, res: float = 0.20) -> np.ndarray:
@@ -627,7 +649,7 @@ def lidar_only_cuboids(
     _resolve_lidar_only_headings(kept_items)
 
     preds: List[CuboidPrediction3D] = []
-    for cls_type, box_out, conf, _n_pts, _cluster, _gz in kept_items:
+    for cls_type, box_out, conf, n_pts, cluster, _gz in kept_items:
         cx, cy, cz, l, w, h, yaw = [float(v) for v in box_out[:7]]
         yaw_deg = float(np.rad2deg(yaw))
         preds.append(
@@ -648,6 +670,8 @@ def lidar_only_cuboids(
                     "yaw_source": "l_shape",
                     "box3d_lidar": f"xyz=({cx:.1f},{cy:.1f},{cz:.2f})m | lwh=({l:.2f},{w:.2f},{h:.2f})m | yaw={yaw_deg:.1f}deg",
                 },
+                num_pts=int(n_pts),
+                fit_quality=_observed_completeness(cluster, box_out),
             )
         )
     return preds
@@ -830,6 +854,7 @@ class PoseFrustum3DEngine:
                         "yaw_source": obj.yaw_source,
                         "box3d_lidar": f"xyz=({cx:.1f},{cy:.1f},{cz:.2f})m | lwh=({l:.2f},{w:.2f},{h:.2f})m | yaw={yaw_deg:.1f}deg",
                     },
+                    num_pts=int(getattr(obj, "num_points", 0) or 0),
                 )
             )
         return preds

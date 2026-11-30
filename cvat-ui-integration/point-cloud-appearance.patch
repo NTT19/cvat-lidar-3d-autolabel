@@ -1,0 +1,2144 @@
+diff --git a/cvat-canvas3d/src/typescript/canvas3d.ts b/cvat-canvas3d/src/typescript/canvas3d.ts
+index 4c49a01..77ddd14 100644
+--- a/cvat-canvas3d/src/typescript/canvas3d.ts
++++ b/cvat-canvas3d/src/typescript/canvas3d.ts
+@@ -17,7 +17,14 @@ import {
+     MergeData,
+ } from './canvas3dModel';
+ import {
+-    Canvas3dView, Canvas3dViewImpl, VfCuboidCenter, VfCuboidReadout, ViewsDOM, CameraAction,
++    Canvas3dView,
++    Canvas3dViewImpl,
++    DrawnCuboidSnapshot,
++    PcdHeaderInfo,
++    VfCuboidCenter,
++    VfCuboidReadout,
++    ViewsDOM,
++    CameraAction,
+ } from './canvas3dView';
+ import { Master } from './master';
+ 
+@@ -25,6 +32,8 @@ interface Canvas3d {
+     html(): ViewsDOM;
+     getVfCuboidCenter(): VfCuboidCenter | null;
+     getVfCuboidReadout(): VfCuboidReadout | null;
++    getPcdHeader(): PcdHeaderInfo | null;
++    getDrawnCuboids(): DrawnCuboidSnapshot[];
+     setup(frameData: any, objectStates: any[]): void;
+     isAbleToChangeFrame(): boolean;
+     mode(): Mode;
+@@ -67,6 +76,14 @@ class Canvas3dImpl implements Canvas3d {
+         return this.view.getVfCuboidReadout();
+     }
+ 
++    public getPcdHeader(): PcdHeaderInfo | null {
++        return this.view.getPcdHeader();
++    }
++
++    public getDrawnCuboids(): DrawnCuboidSnapshot[] {
++        return this.view.getDrawnCuboids();
++    }
++
+     public keyControls(keys: KeyboardEvent): void {
+         this.view.keyControls(keys);
+     }
+@@ -141,4 +158,4 @@ export {
+     Canvas3dImpl as Canvas3d, ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
+ };
+ 
+-export type { ViewsDOM };
++export type { ViewsDOM, PcdHeaderInfo, DrawnCuboidSnapshot };
+diff --git a/cvat-canvas3d/src/typescript/canvas3dModel.ts b/cvat-canvas3d/src/typescript/canvas3dModel.ts
+index 12cc783..837eb16 100644
+--- a/cvat-canvas3d/src/typescript/canvas3dModel.ts
++++ b/cvat-canvas3d/src/typescript/canvas3dModel.ts
+@@ -73,6 +73,13 @@ export interface OrientationVisibility {
+     z: boolean;
+ }
+ 
++export type PointColorMode = 'original' | 'distance' | 'height' | 'intensity';
++
++export const POINT_DISTANCE_SLIDER_MAX = consts.POINT_DISTANCE_SLIDER_MAX;
++export const POINT_HEIGHT_SLIDER_MIN = consts.POINT_HEIGHT_SLIDER_MIN;
++export const POINT_HEIGHT_SLIDER_MAX = consts.POINT_HEIGHT_SLIDER_MAX;
++export const DEFAULT_RANGE_RINGS: number[] = [...consts.DEFAULT_RANGE_RINGS];
++
+ export interface Configuration {
+     colorBy: string;
+     shapeOpacity: number;
+@@ -83,6 +90,14 @@ export interface Configuration {
+     orientationVisibility: OrientationVisibility;
+     showVfEgoVehicle: boolean;
+     showVfCameras: boolean;
++    pointBrightness: number;
++    pointSize: number;
++    pointColorMode: PointColorMode;
++    pointDistanceRange: [number, number];
++    pointHeightRange: [number, number];
++    showDistanceToEgo: boolean;
++    showRangeRings: boolean;
++    rangeRings: number[];
+ }
+ 
+ export enum UpdateReasons {
+@@ -204,6 +219,14 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
+                 controlPointsSize: consts.BASE_POINT_SIZE,
+                 showVfEgoVehicle: false,
+                 showVfCameras: true,
++                pointBrightness: 100,
++                pointSize: 3,
++                pointColorMode: 'original',
++                pointDistanceRange: [0, consts.POINT_DISTANCE_SLIDER_MAX],
++                pointHeightRange: [consts.POINT_HEIGHT_SLIDER_MIN, consts.POINT_HEIGHT_SLIDER_MAX],
++                showDistanceToEgo: false,
++                showRangeRings: false,
++                rangeRings: [...consts.DEFAULT_RANGE_RINGS],
+                 orientationVisibility: {
+                     x: false,
+                     y: false,
+@@ -446,6 +469,58 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
+             );
+         }
+ 
++        if (typeof configuration.pointBrightness === 'number' && Number.isFinite(configuration.pointBrightness)) {
++            this.data.configuration.pointBrightness = Math.max(10, Math.min(configuration.pointBrightness, 300));
++        }
++
++        if (typeof configuration.pointSize === 'number' && Number.isFinite(configuration.pointSize)) {
++            this.data.configuration.pointSize = Math.max(1, Math.min(configuration.pointSize, 10));
++        }
++
++        if (
++            configuration.pointColorMode &&
++            ['original', 'distance', 'height', 'intensity'].includes(configuration.pointColorMode)
++        ) {
++            this.data.configuration.pointColorMode = configuration.pointColorMode;
++        }
++
++        if (
++            Array.isArray(configuration.pointDistanceRange) &&
++            configuration.pointDistanceRange.length === 2 &&
++            configuration.pointDistanceRange.every((v) => typeof v === 'number' && Number.isFinite(v))
++        ) {
++            const [d0, d1] = configuration.pointDistanceRange;
++            this.data.configuration.pointDistanceRange = d0 <= d1 ? [d0, d1] : [d1, d0];
++        }
++
++        if (
++            Array.isArray(configuration.pointHeightRange) &&
++            configuration.pointHeightRange.length === 2 &&
++            configuration.pointHeightRange.every((v) => typeof v === 'number' && Number.isFinite(v))
++        ) {
++            const [h0, h1] = configuration.pointHeightRange;
++            this.data.configuration.pointHeightRange = h0 <= h1 ? [h0, h1] : [h1, h0];
++        }
++
++        if (typeof configuration.showDistanceToEgo === 'boolean') {
++            this.data.configuration.showDistanceToEgo = configuration.showDistanceToEgo;
++        }
++
++        if (typeof configuration.showRangeRings === 'boolean') {
++            this.data.configuration.showRangeRings = configuration.showRangeRings;
++        }
++
++        if (Array.isArray(configuration.rangeRings)) {
++            const cleaned = Array.from(new Set(
++                configuration.rangeRings
++                    .map((v) => Number(v))
++                    .filter((v) => Number.isFinite(v) && v > 0 && v <= 500),
++            )).sort((a, b) => a - b);
++            if (cleaned.length > 0) {
++                this.data.configuration.rangeRings = cleaned;
++            }
++        }
++
+         this.notify(UpdateReasons.CONFIG_UPDATED);
+     }
+ 
+diff --git a/cvat-canvas3d/src/typescript/canvas3dView.ts b/cvat-canvas3d/src/typescript/canvas3dView.ts
+index 46d3664..49e0f9f 100644
+--- a/cvat-canvas3d/src/typescript/canvas3dView.ts
++++ b/cvat-canvas3d/src/typescript/canvas3dView.ts
+@@ -18,7 +18,14 @@ import {
+     createCuboidEdges, removeCuboidEdges, CuboidModel, makeCornerPointsMatrix,
+ } from './cuboid';
+ import { ObjectState, ObjectType } from '.';
+-import { disposeObject3D, disposeScene } from './utils';
++import {
++    createFloatingTextSprite,
++    createRangeRingsGroup,
++    disposeObject3D,
++    disposeScene,
++    FloatingTextSpriteHandle,
++    turboColormap,
++} from './utils';
+ import {
+     createVfCuboidAxisLabels, createVfEgoVehicle, VF_EGO_CAMERAS, VF_EGO_VEHICLE,
+ } from './vfEgoVehicle';
+@@ -30,9 +37,23 @@ export interface VfCuboidReadout {
+     readonly dragView: ViewType | null;
+ }
+ 
++export interface PcdHeaderInfo {
++    readonly frame: number | null;
++    readonly header: string;
++}
++
++export interface DrawnCuboidSnapshot {
++    readonly clientID: number;
++    readonly points: number[];
++    readonly color: string;
++    readonly visible: boolean;
++}
++
+ export interface Canvas3dView {
+     html(): ViewsDOM;
+     getVfCuboidReadout(): VfCuboidReadout | null;
++    getPcdHeader(): PcdHeaderInfo | null;
++    getDrawnCuboids(): DrawnCuboidSnapshot[];
+     render(): void;
+     keyControls(keys: KeyboardEvent): void;
+     focusObjectByClientId(clientID: number, animate?: boolean): void;
+@@ -146,6 +167,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+     private hoverNeedsUpdate: boolean;
+     private vfCuboidLabels: ReturnType<typeof createVfCuboidAxisLabels> | null = null;
+     private vfCuboidReadout: VfCuboidReadout | null = null;
++    private pointCloudGeometry: THREE.BufferGeometry | null = null;
++    private perspectivePointsMaterial: THREE.PointsMaterial | null = null;
++    private orthoPointsMaterial: THREE.PointsMaterial | null = null;
++    private originalPointColors: Float32Array | null = null;
++    private pointCloudGroundZ: number = -1.5;
++    private rangeRingsPerspective: THREE.Group | null = null;
++    private rangeRingsTop: THREE.Group | null = null;
++    private rangeRingsSignature: string = '';
++    private cuboidDistanceSprites: Map<number, FloatingTextSpriteHandle> = new Map();
++    private lastPcdHeader: PcdHeaderInfo | null = null;
+ 
+     public focusObjectByClientId(clientID: number, animate: boolean = true): void {
+         const cuboidModel = this.drawnObjects[clientID];
+@@ -1419,6 +1450,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+                         }
+                     } else {
+                         model.data.image.imageData.arrayBuffer().then((data) => {
++                            const headerLen = Math.min(32768, data.byteLength);
++                            const headerText = new TextDecoder('utf-8').decode(new Uint8Array(data, 0, headerLen));
++                            this.lastPcdHeader = { frame: model.data.imageID, header: headerText };
+                             const defaultImpl = console.error;
+                             // loader.parse will throw some errors to console when nan values are in PCD file
+                             // there is not way to prevent it, because three.js opinion is that nan values
+@@ -1539,6 +1573,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+                 // in case of changing control points size, need to update all helper points size
+                 this.updateHelperPointsSize(view);
+             });
++
++            if (this.pointCloudGeometry) {
++                this.applyPointCloudAppearance();
++                this.updateRangeRings();
++            }
+         } else if (reason === UpdateReasons.SHAPE_ACTIVATED) {
+             this.deactivateObject();
+             this.activateObject();
+@@ -1665,6 +1704,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+ 
+     private clearScene(): void {
+         this.vfCuboidLabels = null;
++        this.pointCloudGeometry = null;
++        this.perspectivePointsMaterial = null;
++        this.orthoPointsMaterial = null;
++        this.originalPointColors = null;
++        this.rangeRingsPerspective = null;
++        this.rangeRingsTop = null;
++        this.rangeRingsSignature = '';
++        this.lastPcdHeader = null;
++        this.cuboidDistanceSprites.forEach((handle) => handle.dispose());
++        this.cuboidDistanceSprites.clear();
+         Object.entries(this.drawnObjects).forEach(([clientID, { cuboid }]) => {
+             this.removeSceneChildren(cuboid, +clientID);
+         });
+@@ -1869,6 +1918,35 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         points.material.size = 0.05;
+         points.material.color.set(new THREE.Color(0xffffff));
+ 
++        this.pointCloudGeometry = points.geometry;
++        const posAttr = points.geometry.getAttribute('position');
++        const nPts = posAttr ? posAttr.count : 0;
++        const colorAttr = points.geometry.getAttribute('color');
++        if (colorAttr && colorAttr.array && colorAttr.array.length >= nPts * 3) {
++            const rawColors = colorAttr.array as Float32Array;
++            const normColors = new Float32Array(nPts * 3);
++            let hasOverOne = false;
++            for (let i = 0; i < nPts * 3; i++) {
++                if (rawColors[i] > 1.0) {
++                    hasOverOne = true;
++                    break;
++                }
++            }
++            const scale = hasOverOne ? (1 / 255) : 1;
++            for (let i = 0; i < nPts * 3; i++) {
++                normColors[i] = Math.max(0, Math.min(1, rawColors[i] * scale));
++            }
++            this.originalPointColors = normColors;
++            if (hasOverOne) {
++                points.geometry.setAttribute('color', new THREE.Float32BufferAttribute(normColors.slice(), 3));
++            }
++        } else {
++            const whiteColors = new Float32Array(nPts * 3).fill(1.0);
++            this.originalPointColors = whiteColors;
++            points.geometry.setAttribute('color', new THREE.Float32BufferAttribute(whiteColors.slice(), 3));
++        }
++        this.perspectivePointsMaterial = points.material as THREE.PointsMaterial;
++
+         const { controls } = this.views.perspective;
+         controls.mouseButtons.wheel = CameraControls.ACTION.DOLLY;
+ 
+@@ -1919,8 +1997,14 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         (topScenePlane as any).verticesNeedUpdate = true;
+         // eslint-disable-next-line no-param-reassign
+         points.material = material;
+-        material.size = 0.5;
++        material.size = 3.5;
++        this.orthoPointsMaterial = material as THREE.PointsMaterial;
++        this.orthoPointsMaterial.sizeAttenuation = false;
++        this.orthoPointsMaterial.transparent = true;
++        this.orthoPointsMaterial.depthTest = false;
++        this.orthoPointsMaterial.depthWrite = false;
+         const topCloud = points.clone();
++        topCloud.renderOrder = 10;
+         this.views.top.scene.add(topCloud);
+         this.views.top.scene.add(topScenePlane);
+         // Setup Side View
+@@ -1944,6 +2028,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         (sideScenePlane.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
+         (sideScenePlane as any).verticesNeedUpdate = true;
+         const sideCloud = points.clone();
++        sideCloud.renderOrder = 10;
+         this.views.side.scene.add(sideCloud);
+         this.views.side.scene.add(sideScenePlane);
+         // Setup front View
+@@ -1966,12 +2051,246 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         (frontScenePlane.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
+         (frontScenePlane as any).verticesNeedUpdate = true;
+         const frontCloud = points.clone();
++        frontCloud.renderOrder = 10;
+         this.views.front.scene.add(frontCloud);
+         this.views.front.scene.add(frontScenePlane);
+ 
+         if (this.mode === Mode.DRAW) {
+             this.views[ViewType.PERSPECTIVE].scene.children[0].add(this.cube.perspective);
+         }
++
++        const zPosAttr = points.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
++        if (zPosAttr && zPosAttr.count > 0) {
++            const zArr = zPosAttr.array as Float32Array;
++            const stride = Math.max(1, Math.floor(zPosAttr.count / 10000));
++            const zSamples: number[] = [];
++            for (let i = 0; i < zPosAttr.count; i += stride) {
++                const zv = zArr[i * 3 + 2];
++                if (Number.isFinite(zv)) zSamples.push(zv);
++            }
++            if (zSamples.length > 0) {
++                zSamples.sort((a, b) => a - b);
++                const p10 = zSamples[Math.floor(0.1 * (zSamples.length - 1))];
++                this.pointCloudGroundZ = Math.max(-3.0, Math.min(0.0, p10));
++            }
++        }
++
++        this.applyPointCloudAppearance();
++        this.updateRangeRings();
++    }
++
++    private updateRangeRings(): void {
++        const { showRangeRings, rangeRings } = this.model.data.configuration;
++        if (!showRangeRings || !this.pointCloudGeometry || !rangeRings.length) {
++            if (this.rangeRingsPerspective) {
++                this.views.perspective.scene.remove(this.rangeRingsPerspective);
++                disposeObject3D(this.rangeRingsPerspective);
++                this.rangeRingsPerspective = null;
++            }
++            if (this.rangeRingsTop) {
++                this.views.top.scene.remove(this.rangeRingsTop);
++                disposeObject3D(this.rangeRingsTop);
++                this.rangeRingsTop = null;
++            }
++            this.rangeRingsSignature = '';
++            return;
++        }
++
++        const sig = `${this.pointCloudGroundZ.toFixed(2)}:${rangeRings.join(',')}`;
++        if (sig === this.rangeRingsSignature && this.rangeRingsPerspective) {
++            return;
++        }
++
++        if (this.rangeRingsPerspective) {
++            this.views.perspective.scene.remove(this.rangeRingsPerspective);
++            disposeObject3D(this.rangeRingsPerspective);
++        }
++        if (this.rangeRingsTop) {
++            this.views.top.scene.remove(this.rangeRingsTop);
++            disposeObject3D(this.rangeRingsTop);
++        }
++
++        this.rangeRingsPerspective = createRangeRingsGroup(rangeRings, this.pointCloudGroundZ, true);
++        this.views.perspective.scene.add(this.rangeRingsPerspective);
++
++        this.rangeRingsTop = createRangeRingsGroup(rangeRings, this.pointCloudGroundZ, false);
++        this.views.top.scene.add(this.rangeRingsTop);
++
++        this.rangeRingsSignature = sig;
++    }
++
++    private updateCuboidDistanceLabels(): void {
++        const { showDistanceToEgo } = this.model.data.configuration;
++        if (!showDistanceToEgo) {
++            this.cuboidDistanceSprites.forEach((handle) => {
++                // eslint-disable-next-line no-param-reassign
++                handle.sprite.visible = false;
++            });
++            return;
++        }
++
++        const activeIDs = new Set<number>();
++        Object.entries(this.drawnObjects).forEach(([key, { cuboid, data }]) => {
++            const clientID = +key;
++            activeIDs.add(clientID);
++            const visible = cuboid.perspective.visible;
++            let handle = this.cuboidDistanceSprites.get(clientID);
++            if (!visible) {
++                if (handle) handle.sprite.visible = false;
++                return;
++            }
++
++            const pos = cuboid.perspective.position;
++            const dist = Math.hypot(pos.x, pos.y);
++            const text = `${dist.toFixed(1)} m`;
++            const color = this.receiveShapeColor(data);
++
++            if (!handle) {
++                handle = createFloatingTextSprite(text, color, 20);
++                this.cuboidDistanceSprites.set(clientID, handle);
++                this.views.perspective.scene.add(handle.sprite);
++            } else {
++                handle.setTextAndColor(text, color);
++            }
++
++            handle.sprite.visible = true;
++            handle.sprite.position.set(
++                pos.x,
++                pos.y,
++                pos.z + (cuboid.perspective.scale.z * 0.5) + 0.35,
++            );
++        });
++
++        Array.from(this.cuboidDistanceSprites.keys()).forEach((clientID) => {
++            if (!activeIDs.has(clientID)) {
++                const handle = this.cuboidDistanceSprites.get(clientID);
++                if (handle) {
++                    this.views.perspective.scene.remove(handle.sprite);
++                    handle.dispose();
++                }
++                this.cuboidDistanceSprites.delete(clientID);
++            }
++        });
++    }
++
++    private applyPointCloudAppearance(): void {
++        if (!this.pointCloudGeometry) return;
++        const {
++            pointBrightness,
++            pointSize,
++            pointColorMode,
++            pointDistanceRange,
++            pointHeightRange,
++        } = this.model.data.configuration;
++
++        if (this.perspectivePointsMaterial) {
++            this.perspectivePointsMaterial.size = 0.05 * ((pointSize / 3) ** 1.25);
++            this.perspectivePointsMaterial.needsUpdate = true;
++        }
++        if (this.orthoPointsMaterial) {
++            this.orthoPointsMaterial.size = 0.5 + pointSize;
++            this.orthoPointsMaterial.needsUpdate = true;
++        }
++
++        const posAttr = this.pointCloudGeometry.getAttribute('position') as THREE.BufferAttribute | undefined;
++        const colorAttr = this.pointCloudGeometry.getAttribute('color') as THREE.BufferAttribute | undefined;
++        if (!posAttr || !colorAttr) return;
++
++        const posArr = posAttr.array as Float32Array;
++        const nPts = posAttr.count;
++        const dMin = pointDistanceRange[0];
++        const dMax = pointDistanceRange[1] >= consts.POINT_DISTANCE_SLIDER_MAX ? Infinity : pointDistanceRange[1];
++        const hMin = pointHeightRange[0] <= consts.POINT_HEIGHT_SLIDER_MIN ? -Infinity : pointHeightRange[0];
++        const hMax = pointHeightRange[1] >= consts.POINT_HEIGHT_SLIDER_MAX ? Infinity : pointHeightRange[1];
++        const hasFilter = dMin > 0 || Number.isFinite(dMax) || Number.isFinite(hMin) || Number.isFinite(hMax);
++
++        let keptIndices: number[] | null = null;
++        if (hasFilter) {
++            keptIndices = [];
++            for (let i = 0; i < nPts; i++) {
++                const x = posArr[i * 3];
++                const y = posArr[i * 3 + 1];
++                const z = posArr[i * 3 + 2];
++                const r = Math.hypot(x, y);
++                if (r >= dMin && r <= dMax && z >= hMin && z <= hMax) {
++                    keptIndices.push(i);
++                }
++            }
++            this.pointCloudGeometry.setIndex(new THREE.BufferAttribute(new Uint32Array(keptIndices), 1));
++        } else {
++            this.pointCloudGeometry.setIndex(null);
++        }
++
++        const intenAttr = this.pointCloudGeometry.getAttribute('intensity') as THREE.BufferAttribute | undefined;
++        const effectiveMode = (pointColorMode === 'intensity' && (!intenAttr || intenAttr.count < nPts)) ?
++            'original' :
++            pointColorMode;
++
++        const colorArr = colorAttr.array as Float32Array;
++        const bright = pointBrightness / 100;
++
++        if (effectiveMode === 'original') {
++            const orig = this.originalPointColors;
++            if (orig) {
++                for (let i = 0; i < nPts * 3; i++) {
++                    colorArr[i] = Math.max(0, Math.min(1, orig[i] * bright));
++                }
++                colorAttr.needsUpdate = true;
++            }
++            return;
++        }
++
++        const totalActive = keptIndices ? keptIndices.length : nPts;
++        const stride = Math.max(1, Math.floor(totalActive / 20000));
++        const samples: number[] = [];
++        const intenArr = intenAttr ? (intenAttr.array as Float32Array) : null;
++
++        for (let j = 0; j < totalActive; j += stride) {
++            const idx = keptIndices ? keptIndices[j] : j;
++            if (effectiveMode === 'distance') {
++                samples.push(Math.hypot(posArr[idx * 3], posArr[idx * 3 + 1]));
++            } else if (effectiveMode === 'height') {
++                samples.push(posArr[idx * 3 + 2]);
++            } else if (intenArr) {
++                samples.push(intenArr[idx]);
++            }
++        }
++        samples.sort((a, b) => a - b);
++        const quantile = (q: number): number => (
++            samples.length ? samples[Math.min(samples.length - 1, Math.max(0, Math.floor(q * (samples.length - 1))))] : 1
++        );
++
++        let lo = 0;
++        let hi = 1;
++        if (effectiveMode === 'distance') {
++            lo = dMin;
++            const p98 = quantile(0.98);
++            hi = Number.isFinite(dMax) ? Math.min(dMax, p98) : p98;
++        } else if (effectiveMode === 'height') {
++            lo = quantile(0.02);
++            hi = quantile(0.98);
++        } else {
++            lo = 0;
++            hi = quantile(0.98);
++        }
++        const span = Math.max(1e-6, hi - lo);
++
++        for (let i = 0; i < nPts; i++) {
++            let val = 0;
++            if (effectiveMode === 'distance') {
++                val = Math.hypot(posArr[i * 3], posArr[i * 3 + 1]);
++            } else if (effectiveMode === 'height') {
++                val = posArr[i * 3 + 2];
++            } else if (intenArr) {
++                val = intenArr[i];
++            }
++            const t = (val - lo) / span;
++            const [r, g, b] = turboColormap(t);
++            colorArr[i * 3] = Math.max(0, Math.min(1, r * bright));
++            colorArr[i * 3 + 1] = Math.max(0, Math.min(1, g * bright));
++            colorArr[i * 3 + 2] = Math.max(0, Math.min(1, b * bright));
++        }
++        colorAttr.needsUpdate = true;
+     }
+ 
+     private positionAllViews(x: number, y: number, z: number, animation: boolean): void {
+@@ -2088,6 +2407,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+ 
+     public render(): void {
+         this.updateVfCuboidLabels();
++        this.updateCuboidDistanceLabels();
+         Object.keys(this.views).forEach((view: string): void => {
+             const viewType = this.views[view as keyof Views];
+             if (!(viewType.controls && viewType.camera && viewType.rayCaster)) return;
+@@ -2628,6 +2948,26 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         return this.vfCuboidReadout;
+     }
+ 
++    public getPcdHeader(): PcdHeaderInfo | null {
++        return this.lastPcdHeader;
++    }
++
++    public getDrawnCuboids(): DrawnCuboidSnapshot[] {
++        return Object.entries(this.drawnObjects).map(([key, { cuboid, data }]) => {
++            const p = cuboid.perspective;
++            return {
++                clientID: +key,
++                points: [
++                    p.position.x, p.position.y, p.position.z,
++                    p.rotation.x, p.rotation.y, p.rotation.z,
++                    p.scale.x, p.scale.y, p.scale.z,
++                ],
++                color: this.receiveShapeColor(data),
++                visible: p.visible,
++            };
++        });
++    }
++
+     public html(): ViewsDOM {
+         return {
+             perspective: this.views.perspective.renderer.domElement,
+diff --git a/cvat-canvas3d/src/typescript/consts.ts b/cvat-canvas3d/src/typescript/consts.ts
+index 1835b50..8a89cda 100644
+--- a/cvat-canvas3d/src/typescript/consts.ts
++++ b/cvat-canvas3d/src/typescript/consts.ts
+@@ -24,6 +24,10 @@ const GROUPING_COLOR = '#8b008b';
+ const MERGING_COLOR = '#0000ff';
+ const SPLITTING_COLOR = '#1e90ff';
+ const BASE_POINT_SIZE = 4;
++const POINT_DISTANCE_SLIDER_MAX = 150;
++const POINT_HEIGHT_SLIDER_MIN = -5;
++const POINT_HEIGHT_SLIDER_MAX = 10;
++const DEFAULT_RANGE_RINGS = [10, 20, 30, 50];
+ 
+ export default {
+     BASE_GRID_WIDTH,
+@@ -47,4 +51,8 @@ export default {
+     MERGING_COLOR,
+     SPLITTING_COLOR,
+     BASE_POINT_SIZE,
++    POINT_DISTANCE_SLIDER_MAX,
++    POINT_HEIGHT_SLIDER_MIN,
++    POINT_HEIGHT_SLIDER_MAX,
++    DEFAULT_RANGE_RINGS,
+ };
+diff --git a/cvat-canvas3d/src/typescript/cuboid.ts b/cvat-canvas3d/src/typescript/cuboid.ts
+index 58f748b..75555ca 100644
+--- a/cvat-canvas3d/src/typescript/cuboid.ts
++++ b/cvat-canvas3d/src/typescript/cuboid.ts
+@@ -267,8 +267,12 @@ export class CuboidModel {
+ 
+ export function createCuboidEdges(instance: THREE.Mesh): THREE.LineSegments {
+     const geometry = new THREE.EdgesGeometry(instance.geometry);
+-    const edges = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#ffffff', linewidth: 3 }));
++    const edges = new THREE.LineSegments(
++        geometry,
++        new THREE.LineBasicMaterial({ color: '#ffffff', linewidth: 3, depthTest: false }),
++    );
+     edges.name = constants.CUBOID_EDGE_NAME;
++    edges.renderOrder = 20;
+     instance.add(edges);
+     return edges;
+ }
+diff --git a/cvat-canvas3d/src/typescript/utils.ts b/cvat-canvas3d/src/typescript/utils.ts
+index 647085c..b46d1e2 100644
+--- a/cvat-canvas3d/src/typescript/utils.ts
++++ b/cvat-canvas3d/src/typescript/utils.ts
+@@ -53,3 +53,178 @@ export function disposeScene(scene: THREE.Scene): void {
+         disposeObject3D(child);
+     }
+ }
++
++export function turboColormap(tRaw: number): [number, number, number] {
++    const x = Math.max(0, Math.min(1, tRaw));
++    const r = 0.13572138 + x * (
++        4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943)))
++    );
++    const g = 0.09140261 + x * (
++        2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604)))
++    );
++    const b = 0.10667330 + x * (
++        12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973)))
++    );
++    return [
++        Math.max(0, Math.min(1, r)),
++        Math.max(0, Math.min(1, g)),
++        Math.max(0, Math.min(1, b)),
++    ];
++}
++
++const RANGE_RING_COLORS = [
++    '#f05a65',
++    '#f09a36',
++    '#e5c83b',
++    '#25b7d3',
++    '#a78bfa',
++    '#4ade80',
++    '#f472b6',
++];
++
++export interface FloatingTextSpriteHandle {
++    sprite: THREE.Sprite;
++    setTextAndColor: (text: string, color: string) => void;
++    dispose: () => void;
++}
++
++export function createFloatingTextSprite(
++    initialText: string,
++    initialColor: string,
++    heightPx: number,
++): FloatingTextSpriteHandle {
++    const canvas = document.createElement('canvas');
++    const context = canvas.getContext('2d')!;
++    const font = 'bold 34px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
++    let currentText = '';
++    let currentColor = '';
++    let aspect = 1;
++
++    const paint = (text: string, color: string): void => {
++        context.font = font;
++        const textWidth = Math.ceil(context.measureText(text).width);
++        const targetW = Math.max(64, textWidth + 24);
++        const targetH = 52;
++        if (canvas.width !== targetW || canvas.height !== targetH) {
++            canvas.width = targetW;
++            canvas.height = targetH;
++        }
++        aspect = canvas.width / canvas.height;
++        context.clearRect(0, 0, canvas.width, canvas.height);
++        context.font = font;
++        context.textAlign = 'center';
++        context.textBaseline = 'middle';
++        context.lineJoin = 'round';
++        context.lineWidth = 7;
++        context.strokeStyle = 'rgba(0, 0, 0, 0.85)';
++        context.strokeText(text, canvas.width / 2, canvas.height / 2);
++        context.fillStyle = color;
++        context.fillText(text, canvas.width / 2, canvas.height / 2);
++    };
++
++    paint(initialText, initialColor);
++    currentText = initialText;
++    currentColor = initialColor;
++
++    const texture = new THREE.CanvasTexture(canvas);
++    texture.colorSpace = THREE.SRGBColorSpace;
++    const material = new THREE.SpriteMaterial({
++        map: texture,
++        sizeAttenuation: false,
++        depthWrite: false,
++        depthTest: false,
++        transparent: true,
++    });
++    const sprite = new THREE.Sprite(material);
++    sprite.center.set(0.5, 0.5);
++    sprite.renderOrder = 2;
++    sprite.raycast = () => {};
++
++    sprite.onBeforeRender = (renderer, _scene, camera) => {
++        const projectionScale = (renderer.domElement.clientHeight * camera.projectionMatrix.elements[5]) / 2;
++        if (projectionScale <= 0) return;
++        const scaleY = heightPx / projectionScale;
++        const scaleX = scaleY * aspect;
++        if (Math.abs(sprite.scale.y - scaleY) > 1e-6 || Math.abs(sprite.scale.x - scaleX) > 1e-6) {
++            sprite.scale.set(scaleX, scaleY, 1);
++            sprite.updateMatrixWorld();
++        }
++    };
++
++    return {
++        sprite,
++        setTextAndColor: (text: string, color: string): void => {
++            if (text === currentText && color === currentColor) return;
++            currentText = text;
++            currentColor = color;
++            paint(text, color);
++            texture.needsUpdate = true;
++        },
++        dispose: (): void => {
++            texture.dispose();
++            material.dispose();
++        },
++    };
++}
++
++export function createRangeRingsGroup(
++    radii: number[],
++    zHeight: number,
++    includeLabels: boolean,
++): THREE.Group {
++    const group = new THREE.Group();
++    group.name = 'cvat-range-rings';
++    group.raycast = () => {};
++
++    const crossArm = 0.65;
++    const crossPts = [
++        new THREE.Vector3(-crossArm, 0, zHeight),
++        new THREE.Vector3(crossArm, 0, zHeight),
++        new THREE.Vector3(0, -crossArm, zHeight),
++        new THREE.Vector3(0, crossArm, zHeight),
++    ];
++    const crossGeo = new THREE.BufferGeometry().setFromPoints(crossPts);
++    const crossMat = new THREE.LineBasicMaterial({
++        color: '#25b7d3',
++        transparent: true,
++        opacity: 0.9,
++        depthWrite: false,
++    });
++    const cross = new THREE.LineSegments(crossGeo, crossMat);
++    cross.raycast = () => {};
++    group.add(cross);
++
++    const segments = 96;
++    radii.forEach((radius, idx) => {
++        if (!Number.isFinite(radius) || radius <= 0) return;
++        const color = RANGE_RING_COLORS[idx % RANGE_RING_COLORS.length];
++        const pts: THREE.Vector3[] = [];
++        for (let i = 0; i < segments; i++) {
++            const theta = (i / segments) * Math.PI * 2;
++            pts.push(new THREE.Vector3(
++                Math.cos(theta) * radius,
++                Math.sin(theta) * radius,
++                zHeight,
++            ));
++        }
++        const geo = new THREE.BufferGeometry().setFromPoints(pts);
++        const mat = new THREE.LineBasicMaterial({
++            color,
++            transparent: true,
++            opacity: 0.82,
++            depthWrite: false,
++        });
++        const ring = new THREE.LineLoop(geo, mat);
++        ring.raycast = () => {};
++        group.add(ring);
++
++        if (includeLabels) {
++            const labelText = `${Number.isInteger(radius) ? radius : radius.toFixed(1)} m`;
++            const label = createFloatingTextSprite(labelText, color, 20);
++            label.sprite.position.set(0, radius, zHeight + 0.2);
++            group.add(label.sprite);
++        }
++    });
++
++    return group;
++}
+diff --git a/cvat-ui/src/actions/settings-actions.ts b/cvat-ui/src/actions/settings-actions.ts
+index 7ddcd89..0ecb883 100644
+--- a/cvat-ui/src/actions/settings-actions.ts
++++ b/cvat-ui/src/actions/settings-actions.ts
+@@ -8,7 +8,7 @@ import { AnyAction } from 'redux';
+ import { ThunkAction } from 'utils/redux';
+ import {
+     GridColor, ColorBy, SettingsState, ToolsBlockerState,
+-    CombinedState,
++    CombinedState, PointCloudAppearance,
+ } from 'reducers';
+ import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
+ import { SerializedImageFilter } from 'cvat-core-wrapper';
+@@ -61,6 +61,7 @@ export enum SettingsActionTypes {
+     DISABLE_IMAGE_FILTER = 'DISABLE_IMAGE_FILTER',
+     RESET_IMAGE_FILTERS = 'RESET_IMAGE_FILTERS',
+     CHANGE_SHAPES_ORIENTATION_VISIBILITY = 'CHANGE_SHAPES_ORIENTATION_VISIBILITY',
++    CHANGE_POINT_CLOUD_APPEARANCE = 'CHANGE_POINT_CLOUD_APPEARANCE',
+ }
+ 
+ export function changeShapesOpacity(opacity: number): AnyAction {
+@@ -136,6 +137,15 @@ export function changeOrientationVisibility(orientationVisibility: Partial<Orien
+     };
+ }
+ 
++export function changePointCloudAppearance(appearance: Partial<PointCloudAppearance>): AnyAction {
++    return {
++        type: SettingsActionTypes.CHANGE_POINT_CLOUD_APPEARANCE,
++        payload: {
++            appearance,
++        },
++    };
++}
++
+ export function switchRotateAll(rotateAll: boolean): AnyAction {
+     return {
+         type: SettingsActionTypes.SWITCH_ROTATE_ALL,
+diff --git a/cvat-ui/src/components/annotation-page/appearance-block.tsx b/cvat-ui/src/components/annotation-page/appearance-block.tsx
+index d170bef..a8bfb33 100644
+--- a/cvat-ui/src/components/annotation-page/appearance-block.tsx
++++ b/cvat-ui/src/components/annotation-page/appearance-block.tsx
+@@ -3,7 +3,7 @@
+ //
+ // SPDX-License-Identifier: MIT
+ 
+-import React, { Dispatch } from 'react';
++import React, { Dispatch, useState } from 'react';
+ import { AnyAction } from 'redux';
+ import { connect } from 'react-redux';
+ import Text from 'antd/lib/typography/Text';
+@@ -12,12 +12,24 @@ import Slider from 'antd/lib/slider';
+ import Checkbox, { CheckboxChangeEvent } from 'antd/lib/checkbox';
+ import Collapse from 'antd/lib/collapse';
+ import Button from 'antd/lib/button';
++import Input from 'antd/lib/input';
++import Popover from 'antd/lib/popover';
++import { EditOutlined } from '@ant-design/icons';
+ 
+ import ColorPicker from 'components/annotation-page/standard-workspace/objects-side-bar/color-picker';
+ import { ColorizeIcon } from 'icons';
+-import { ColorBy, CombinedState, Workspace } from 'reducers';
++import {
++    ColorBy, CombinedState, PointCloudAppearance, Workspace,
++} from 'reducers';
+ import { DimensionType, Job } from 'cvat-core-wrapper';
+-import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
++import {
++    OrientationVisibility,
++    PointColorMode,
++    POINT_DISTANCE_SLIDER_MAX,
++    POINT_HEIGHT_SLIDER_MIN,
++    POINT_HEIGHT_SLIDER_MAX,
++    DEFAULT_RANGE_RINGS,
++} from 'cvat-canvas3d-wrapper';
+ import { collapseAppearance as collapseAppearanceAction } from 'actions/annotation-actions';
+ import {
+     changeShapesColorBy as changeShapesColorByAction,
+@@ -27,6 +39,7 @@ import {
+     changeShowBitmap as changeShowBitmapAction,
+     changeShowProjections as changeShowProjectionsAction,
+     changeOrientationVisibility as changeOrientationVisibilityAction,
++    changePointCloudAppearance as changePointCloudAppearanceAction,
+ } from 'actions/settings-actions';
+ import { registerComponentShortcuts } from 'actions/shortcuts-actions';
+ import GlobalHotKeys, { KeyMap } from 'utils/mousetrap-react';
+@@ -60,6 +73,15 @@ interface StateToProps {
+     showBitmap: boolean;
+     showProjections: boolean;
+     orientationVisibility: OrientationVisibility;
++    pointBrightness: number;
++    pointSize: number;
++    pointColorMode: PointColorMode;
++    pointDistanceRange: [number, number];
++    pointHeightRange: [number, number];
++    projectSelectedOnly: boolean;
++    showDistanceToEgo: boolean;
++    showRangeRings: boolean;
++    rangeRings: number[];
+     workspace: Workspace;
+     jobInstance: Job;
+     keyMap: KeyMap;
+@@ -74,6 +96,7 @@ interface DispatchToProps {
+     changeShowBitmap(showBitmap: boolean): void;
+     changeShowProjections(event: CheckboxChangeEvent): void;
+     changeOrientationVisibility(orientationVisibility: Partial<OrientationVisibility>): void;
++    changePointCloudAppearance(appearance: Partial<PointCloudAppearance>): void;
+ }
+ 
+ function mapStateToProps(state: CombinedState): StateToProps {
+@@ -86,7 +109,9 @@ function mapStateToProps(state: CombinedState): StateToProps {
+         settings: {
+             shapes: {
+                 colorBy, opacity, selectedOpacity, outlined, outlineColor, showBitmap, showProjections,
+-                orientationVisibility,
++                orientationVisibility, pointBrightness, pointSize, pointColorMode,
++                pointDistanceRange, pointHeightRange,
++                projectSelectedOnly, showDistanceToEgo, showRangeRings, rangeRings,
+             },
+         },
+         shortcuts: { keyMap },
+@@ -103,6 +128,15 @@ function mapStateToProps(state: CombinedState): StateToProps {
+         showProjections,
+         workspace,
+         orientationVisibility,
++        pointBrightness,
++        pointSize,
++        pointColorMode,
++        pointDistanceRange,
++        pointHeightRange,
++        projectSelectedOnly,
++        showDistanceToEgo,
++        showRangeRings,
++        rangeRings,
+         jobInstance: jobInstance as Job,
+         keyMap,
+     };
+@@ -134,6 +168,9 @@ function mapDispatchToProps(dispatch: Dispatch<AnyAction>): DispatchToProps {
+         changeOrientationVisibility(orientationVisibility: Partial<OrientationVisibility>): void {
+             dispatch(changeOrientationVisibilityAction(orientationVisibility));
+         },
++        changePointCloudAppearance(appearance: Partial<PointCloudAppearance>): void {
++            dispatch(changePointCloudAppearanceAction(appearance));
++        },
+     };
+ }
+ 
+@@ -150,6 +187,15 @@ function AppearanceBlock(props: Props): JSX.Element {
+         showBitmap,
+         showProjections,
+         orientationVisibility,
++        pointBrightness,
++        pointSize,
++        pointColorMode,
++        pointDistanceRange,
++        pointHeightRange,
++        projectSelectedOnly,
++        showDistanceToEgo,
++        showRangeRings,
++        rangeRings,
+         collapseAppearance,
+         changeShapesColorBy,
+         changeShapesOpacity,
+@@ -158,6 +204,7 @@ function AppearanceBlock(props: Props): JSX.Element {
+         changeShowBitmap,
+         changeShowProjections,
+         changeOrientationVisibility,
++        changePointCloudAppearance,
+         jobInstance,
+         keyMap,
+     } = props;
+@@ -170,6 +217,42 @@ function AppearanceBlock(props: Props): JSX.Element {
+         [ColorBy.GROUP]: ColorBy.LABEL,
+     };
+ 
++    let distancePreset: string | undefined;
++    if (pointDistanceRange[0] === 0 && pointDistanceRange[1] === 30) {
++        distancePreset = '30';
++    } else if (pointDistanceRange[0] === 0 && pointDistanceRange[1] === 50) {
++        distancePreset = '50';
++    } else if (pointDistanceRange[0] === 0 && pointDistanceRange[1] === 80) {
++        distancePreset = '80';
++    } else if (pointDistanceRange[0] === 0 && pointDistanceRange[1] >= POINT_DISTANCE_SLIDER_MAX) {
++        distancePreset = 'all';
++    }
++
++    const distMaxLabel = pointDistanceRange[1] >= POINT_DISTANCE_SLIDER_MAX ? '∞' : `${pointDistanceRange[1]} m`;
++    const distLabel = `${pointDistanceRange[0]} – ${distMaxLabel}`;
++    const heightMinLabel = pointHeightRange[0] <= POINT_HEIGHT_SLIDER_MIN ?
++        '-∞' : `${pointHeightRange[0].toFixed(1)} m`;
++    const heightMaxLabel = pointHeightRange[1] >= POINT_HEIGHT_SLIDER_MAX ?
++        '+∞' : `${pointHeightRange[1].toFixed(1)} m`;
++    const heightLabel = `${heightMinLabel} – ${heightMaxLabel}`;
++
++    const [ringsPopoverOpen, setRingsPopoverOpen] = useState<boolean>(false);
++    const [ringsDraft, setRingsDraft] = useState<string>(rangeRings.join(', '));
++
++    const applyRangeRings = (): void => {
++        const parsed = Array.from(new Set(
++            ringsDraft
++                .split(/[\s,/;]+/)
++                .map((token) => Number(token))
++                .filter((val) => Number.isFinite(val) && val > 0 && val <= 500),
++        )).sort((a, b) => a - b);
++        if (parsed.length > 0) {
++            changePointCloudAppearance({ rangeRings: parsed });
++            setRingsDraft(parsed.join(', '));
++            setRingsPopoverOpen(false);
++        }
++    };
++
+     const handlers: Record<keyof typeof componentShortcuts, (event?: KeyboardEvent) => void> = {
+         SWITCH_COLOR_BY_APPEARANCE: (event: KeyboardEvent | undefined) => {
+             event?.preventDefault();
+@@ -257,6 +340,221 @@ function AppearanceBlock(props: Props): JSX.Element {
+                                 >
+                                     Cuboid orientation
+                                 </Checkbox>
++                                <Checkbox
++                                    className='cvat-appearance-project-selected-checkbox'
++                                    checked={projectSelectedOnly}
++                                    onChange={(event: CheckboxChangeEvent) => {
++                                        changePointCloudAppearance({
++                                            projectSelectedOnly: event.target.checked,
++                                        });
++                                    }}
++                                >
++                                    Project selected cuboid only
++                                </Checkbox>
++                                <Checkbox
++                                    className='cvat-appearance-distance-to-ego-checkbox'
++                                    checked={showDistanceToEgo}
++                                    onChange={(event: CheckboxChangeEvent) => {
++                                        changePointCloudAppearance({
++                                            showDistanceToEgo: event.target.checked,
++                                        });
++                                    }}
++                                >
++                                    Show distance to ego
++                                </Checkbox>
++                                <div className='cvat-appearance-range-rings-row'>
++                                    <Checkbox
++                                        className='cvat-appearance-range-rings-checkbox'
++                                        checked={showRangeRings}
++                                        onChange={(event: CheckboxChangeEvent) => {
++                                            changePointCloudAppearance({
++                                                showRangeRings: event.target.checked,
++                                            });
++                                        }}
++                                    >
++                                        {`Show range rings (${rangeRings.join('/')} m)`}
++                                    </Checkbox>
++                                    <Popover
++                                        trigger='click'
++                                        placement='left'
++                                        open={ringsPopoverOpen}
++                                        onOpenChange={(open: boolean) => {
++                                            if (open) {
++                                                setRingsDraft(rangeRings.join(', '));
++                                            }
++                                            setRingsPopoverOpen(open);
++                                        }}
++                                        title='Range rings (m)'
++                                        content={(
++                                            <div className='cvat-appearance-range-rings-popover'>
++                                                <Input
++                                                    size='small'
++                                                    value={ringsDraft}
++                                                    placeholder='10, 20, 30, 50'
++                                                    onChange={(e) => setRingsDraft(e.target.value)}
++                                                    onPressEnter={applyRangeRings}
++                                                />
++                                                <div className='cvat-appearance-range-rings-popover-actions'>
++                                                    <Button
++                                                        size='small'
++                                                        onClick={() => {
++                                                            changePointCloudAppearance({
++                                                                rangeRings: [...DEFAULT_RANGE_RINGS],
++                                                            });
++                                                            setRingsDraft(DEFAULT_RANGE_RINGS.join(', '));
++                                                            setRingsPopoverOpen(false);
++                                                        }}
++                                                    >
++                                                        Reset
++                                                    </Button>
++                                                    <Button
++                                                        type='primary'
++                                                        size='small'
++                                                        onClick={applyRangeRings}
++                                                    >
++                                                        Apply
++                                                    </Button>
++                                                </div>
++                                            </div>
++                                        )}
++                                    >
++                                        <Button
++                                            type='text'
++                                            size='small'
++                                            icon={<EditOutlined />}
++                                            className='cvat-appearance-range-rings-edit-btn'
++                                        />
++                                    </Popover>
++                                </div>
++                            </div>
++                        )}
++                        {is3D && (
++                            <div className='cvat-appearance-point-cloud-settings'>
++                                <Text type='secondary'>Point color by</Text>
++                                <Radio.Group
++                                    size='small'
++                                    className='cvat-appearance-color-by-radio-group cvat-appearance-point-color-radio-group'
++                                    value={pointColorMode}
++                                    onChange={(event: RadioChangeEvent) => {
++                                        changePointCloudAppearance({
++                                            pointColorMode: event.target.value as PointColorMode,
++                                        });
++                                    }}
++                                >
++                                    <Radio.Button value='original'>Original</Radio.Button>
++                                    <Radio.Button value='distance'>Distance</Radio.Button>
++                                    <Radio.Button value='height'>Height</Radio.Button>
++                                    <Radio.Button value='intensity'>Intensity</Radio.Button>
++                                </Radio.Group>
++                                <div className='cvat-appearance-point-range-header'>
++                                    <Text type='secondary'>Point brightness</Text>
++                                    <Text type='secondary'>{`${pointBrightness}%`}</Text>
++                                </div>
++                                <Slider
++                                    className='cvat-appearance-point-brightness-slider'
++                                    min={10}
++                                    max={300}
++                                    step={5}
++                                    value={pointBrightness}
++                                    tooltip={{ formatter: (val?: number) => `${val ?? 100}%` }}
++                                    onChange={(val: number) => {
++                                        changePointCloudAppearance({ pointBrightness: val });
++                                    }}
++                                />
++                                <div className='cvat-appearance-point-range-header'>
++                                    <Text type='secondary'>Point size</Text>
++                                    <Text type='secondary'>{pointSize}</Text>
++                                </div>
++                                <Slider
++                                    className='cvat-appearance-point-size-slider'
++                                    min={1}
++                                    max={10}
++                                    step={1}
++                                    value={pointSize}
++                                    onChange={(val: number) => {
++                                        changePointCloudAppearance({ pointSize: val });
++                                    }}
++                                />
++                                <div className='cvat-appearance-point-range-header'>
++                                    <Text type='secondary'>Distance range</Text>
++                                    <Text type='secondary'>{distLabel}</Text>
++                                </div>
++                                <Slider
++                                    range
++                                    className='cvat-appearance-point-distance-slider'
++                                    min={0}
++                                    max={POINT_DISTANCE_SLIDER_MAX}
++                                    step={1}
++                                    value={pointDistanceRange}
++                                    tooltip={{
++                                        formatter: (val?: number) => (
++                                            val !== undefined && val >= POINT_DISTANCE_SLIDER_MAX ? '∞' : `${val} m`
++                                        ),
++                                    }}
++                                    onChange={(val: number[]) => {
++                                        changePointCloudAppearance({
++                                            pointDistanceRange: [val[0], val[1]],
++                                        });
++                                    }}
++                                />
++                                <Radio.Group
++                                    size='small'
++                                    className='cvat-appearance-point-distance-presets'
++                                    value={distancePreset}
++                                    onChange={(event: RadioChangeEvent) => {
++                                        const v = event.target.value;
++                                        const maxDist = v === 'all' ? POINT_DISTANCE_SLIDER_MAX : Number(v);
++                                        changePointCloudAppearance({
++                                            pointDistanceRange: [0, maxDist],
++                                        });
++                                    }}
++                                >
++                                    <Radio.Button value='30'>30m</Radio.Button>
++                                    <Radio.Button value='50'>50m</Radio.Button>
++                                    <Radio.Button value='80'>80m</Radio.Button>
++                                    <Radio.Button value='all'>All</Radio.Button>
++                                </Radio.Group>
++                                <div className='cvat-appearance-point-range-header'>
++                                    <Text type='secondary'>Height range</Text>
++                                    <Text type='secondary'>{heightLabel}</Text>
++                                </div>
++                                <Slider
++                                    range
++                                    className='cvat-appearance-point-height-slider'
++                                    min={POINT_HEIGHT_SLIDER_MIN}
++                                    max={POINT_HEIGHT_SLIDER_MAX}
++                                    step={0.1}
++                                    value={pointHeightRange}
++                                    tooltip={{
++                                        formatter: (val?: number) => {
++                                            if (val === undefined) return '';
++                                            if (val <= POINT_HEIGHT_SLIDER_MIN) return '-∞';
++                                            if (val >= POINT_HEIGHT_SLIDER_MAX) return '+∞';
++                                            return `${val.toFixed(1)} m`;
++                                        },
++                                    }}
++                                    onChange={(val: number[]) => {
++                                        changePointCloudAppearance({
++                                            pointHeightRange: [val[0], val[1]],
++                                        });
++                                    }}
++                                />
++                                <Button
++                                    type='link'
++                                    size='small'
++                                    className='cvat-appearance-point-reset-btn'
++                                    onClick={() => {
++                                        changePointCloudAppearance({
++                                            pointBrightness: 100,
++                                            pointSize: 3,
++                                            pointColorMode: 'original',
++                                            pointDistanceRange: [0, POINT_DISTANCE_SLIDER_MAX],
++                                            pointHeightRange: [POINT_HEIGHT_SLIDER_MIN, POINT_HEIGHT_SLIDER_MAX],
++                                        });
++                                    }}
++                                >
++                                    Reset point cloud
++                                </Button>
+                             </div>
+                         )}
+                         {is2D && (
+diff --git a/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx b/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
+index b6cddd1..99c8004 100644
+--- a/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
++++ b/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
+@@ -36,7 +36,7 @@ import {
+ import getHiddenZLayers from 'utils/get-hidden-z-layers';
+ import { shallowEqual } from 'utils/redux';
+ import {
+-    OrientationVisibility, CameraAction, Canvas3d, ViewsDOM,
++    OrientationVisibility, PointColorMode, CameraAction, Canvas3d, ViewsDOM,
+ } from 'cvat-canvas3d-wrapper';
+ 
+ import CVATTooltip from 'components/common/cvat-tooltip';
+@@ -138,6 +138,14 @@ interface StateToProps {
+     outlineColor: string;
+     colorBy: ColorBy;
+     orientationVisibility: OrientationVisibility;
++    pointBrightness: number;
++    pointSize: number;
++    pointColorMode: PointColorMode;
++    pointDistanceRange: [number, number];
++    pointHeightRange: [number, number];
++    showDistanceToEgo: boolean;
++    showRangeRings: boolean;
++    rangeRings: number[];
+     controlPointsSize: number;
+     focusedObjectPadding: number;
+     frameFetching: boolean;
+@@ -199,6 +207,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
+             },
+             shapes: {
+                 opacity, colorBy, selectedOpacity, outlined, outlineColor, orientationVisibility,
++                pointBrightness, pointSize, pointColorMode, pointDistanceRange, pointHeightRange,
++                showDistanceToEgo, showRangeRings, rangeRings,
+             },
+         },
+     } = state;
+@@ -218,6 +228,14 @@ function mapStateToProps(state: CombinedState): StateToProps {
+         outlined,
+         outlineColor,
+         orientationVisibility,
++        pointBrightness,
++        pointSize,
++        pointColorMode,
++        pointDistanceRange,
++        pointHeightRange,
++        showDistanceToEgo,
++        showRangeRings,
++        rangeRings,
+         controlPointsSize,
+         focusedObjectPadding,
+         activeLabelID,
+@@ -598,6 +616,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+         outlined,
+         outlineColor,
+         orientationVisibility,
++        pointBrightness,
++        pointSize,
++        pointColorMode,
++        pointDistanceRange,
++        pointHeightRange,
++        showDistanceToEgo,
++        showRangeRings,
++        rangeRings,
+         controlPointsSize,
+         focusedObjectPadding,
+         selectedOpacity,
+@@ -842,6 +868,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+             shapeOpacity: opacity,
+             selectedShapeOpacity: selectedOpacity,
+             orientationVisibility,
++            pointBrightness,
++            pointSize,
++            pointColorMode,
++            pointDistanceRange,
++            pointHeightRange,
++            showDistanceToEgo,
++            showRangeRings,
++            rangeRings,
+             outlinedBorders: outlined ? outlineColor : false,
+             controlPointsSize,
+             focusedObjectPadding,
+@@ -850,7 +884,9 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+         opacity, outlined, outlineColor,
+         selectedOpacity, colorBy, focusedObjectPadding,
+         orientationVisibility, controlPointsSize,
+-
++        pointBrightness, pointSize, pointColorMode,
++        pointDistanceRange, pointHeightRange,
++        showDistanceToEgo, showRangeRings, rangeRings,
+     ]);
+ 
+     useEffect(() => {
+diff --git a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
+index 7afd8bf..75f6696 100644
+--- a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
++++ b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
+@@ -3,7 +3,9 @@
+ // SPDX-License-Identifier: MIT
+ 
+ import './styles.scss';
+-import React, { useEffect, useRef, useState } from 'react';
++import React, {
++    useEffect, useMemo, useRef, useState,
++} from 'react';
+ import { useSelector } from 'react-redux';
+ import { shallowEqual } from 'utils/redux';
+ import PropTypes from 'prop-types';
+@@ -13,13 +15,27 @@ import Text from 'antd/lib/typography/Text';
+ import { SettingOutlined } from '@ant-design/icons';
+ 
+ import CVATTooltop from 'components/common/cvat-tooltip';
+-import { CombinedState } from 'reducers';
++import { ColorBy, CombinedState } from 'reducers';
++import { ObjectState, ShapeType } from 'cvat-core-wrapper';
++import { Canvas3d } from 'cvat-canvas3d-wrapper';
++import {
++    drawProjectedCuboids,
++    matchCameraCalib,
++    parsePcdCalibration,
++    ProjectedCuboidInput,
++} from 'utils/pcd-calibration';
+ import ContextImageSelector from './context-image-selector';
+ 
+ interface Props {
+     offset: number[];
+ }
+ 
++function resolveCuboidColor(state: ObjectState, colorBy: ColorBy): string {
++    if (colorBy === ColorBy.INSTANCE) return state.color || '#ffffff';
++    if (colorBy === ColorBy.GROUP) return state.group?.color || '#ffffff';
++    return state.label?.color || '#ffffff';
++}
++
+ function ContextImage(props: Props): JSX.Element {
+     const { offset } = props;
+     const defaultFrameOffset = (offset[0] || 0);
+@@ -30,10 +46,24 @@ function ContextImage(props: Props): JSX.Element {
+         job,
+         frame,
+         relatedFiles,
++        canvasInstance,
++        canvasReady,
++        annotations,
++        activatedStateID,
++        colorBy,
++        projectSelectedOnly,
++        showDistanceToEgo,
+     } = useSelector((state: CombinedState) => ({
+         job: state.annotation.job.instance!,
+         frame: state.annotation.player.frame.number,
+         relatedFiles: state.annotation.player.frame.relatedFiles,
++        canvasInstance: state.annotation.canvas.instance as Canvas3d,
++        canvasReady: state.annotation.canvas.ready,
++        annotations: state.annotation.annotations.states as ObjectState[],
++        activatedStateID: state.annotation.annotations.activatedStateID,
++        colorBy: state.settings.shapes.colorBy,
++        projectSelectedOnly: state.settings.shapes.projectSelectedOnly,
++        showDistanceToEgo: state.settings.shapes.showDistanceToEgo,
+     }), shallowEqual);
+     const frameIndex = frame + defaultFrameOffset;
+ 
+@@ -45,6 +75,32 @@ function ContextImage(props: Props): JSX.Element {
+ 
+     const [hasError, setHasError] = useState<boolean>(false);
+     const [showSelector, setShowSelector] = useState<boolean>(false);
++    const [canvasRevision, setCanvasRevision] = useState<number>(0);
++
++    useEffect(() => {
++        const perspectiveCanvas = canvasInstance?.html?.()?.perspective;
++        if (!perspectiveCanvas) return undefined;
++        const onCanvasEvent = (): void => {
++            setCanvasRevision((v) => v + 1);
++        };
++        perspectiveCanvas.addEventListener('canvas.setup', onCanvasEvent);
++        perspectiveCanvas.addEventListener('canvas.vfcenter', onCanvasEvent);
++        return () => {
++            perspectiveCanvas.removeEventListener('canvas.setup', onCanvasEvent);
++            perspectiveCanvas.removeEventListener('canvas.vfcenter', onCanvasEvent);
++        };
++    }, [canvasInstance]);
++
++    const pcdCalib = useMemo(() => {
++        if (defaultFrameOffset !== 0 || !canvasInstance || typeof canvasInstance.getPcdHeader !== 'function') {
++            return null;
++        }
++        const info = canvasInstance.getPcdHeader();
++        if (!info || !info.header) {
++            return null;
++        }
++        return parsePcdCalibration(info.header);
++    }, [canvasInstance, canvasReady, frame, canvasRevision, defaultFrameOffset]);
+ 
+     useEffect(() => {
+         let unmounted = false;
+@@ -84,9 +140,65 @@ function ContextImage(props: Props): JSX.Element {
+                 canvasRef.current.width = image.width;
+                 canvasRef.current.height = image.height;
+                 context.drawImage(image, 0, 0);
++
++                if (defaultFrameOffset === 0 && pcdCalib && key) {
++                    const camModel = matchCameraCalib(pcdCalib, key, contextImageOffset);
++                    if (camModel) {
++                        const liveCuboids = typeof canvasInstance?.getDrawnCuboids === 'function' ?
++                            canvasInstance.getDrawnCuboids() : [];
++                        const cuboids: ProjectedCuboidInput[] = liveCuboids.length > 0 ?
++                            liveCuboids
++                                .filter((c) => (
++                                    c.visible &&
++                                    c.points.length >= 9 &&
++                                    (!projectSelectedOnly || c.clientID === activatedStateID)
++                                ))
++                                .map((c) => ({
++                                    points: c.points,
++                                    color: c.color,
++                                    selected: c.clientID === activatedStateID,
++                                })) :
++                            annotations
++                                .filter((st) => (
++                                    st.shapeType === ShapeType.CUBOID &&
++                                    !st.hidden &&
++                                    !st.outside &&
++                                    Array.isArray(st.points) &&
++                                    st.points.length >= 9 &&
++                                    (!projectSelectedOnly || st.clientID === activatedStateID)
++                                ))
++                                .map((st) => ({
++                                    points: st.points as number[],
++                                    color: resolveCuboidColor(st, colorBy),
++                                    selected: st.clientID === activatedStateID,
++                                }));
++                        drawProjectedCuboids(
++                            context,
++                            image.width,
++                            image.height,
++                            camModel,
++                            cuboids,
++                            { showDistanceToEgo },
++                        );
++                    }
++                }
+             }
+         }
+-    }, [contextImageData, contextImageOffset, canvasRef]);
++    }, [
++        contextImageData,
++        contextImageOffset,
++        canvasRef,
++        defaultFrameOffset,
++        pcdCalib,
++        canvasInstance,
++        canvasReady,
++        canvasRevision,
++        annotations,
++        activatedStateID,
++        colorBy,
++        projectSelectedOnly,
++        showDistanceToEgo,
++    ]);
+ 
+     const contextImageName = Object.keys(contextImageData).sort()[contextImageOffset];
+     return (
+diff --git a/cvat-ui/src/components/annotation-page/standard-workspace/objects-side-bar/styles.scss b/cvat-ui/src/components/annotation-page/standard-workspace/objects-side-bar/styles.scss
+index dc14d7e..314cb71 100644
+--- a/cvat-ui/src/components/annotation-page/standard-workspace/objects-side-bar/styles.scss
++++ b/cvat-ui/src/components/annotation-page/standard-workspace/objects-side-bar/styles.scss
+@@ -761,7 +761,7 @@
+ }
+ 
+ .cvat-objects-appearance-content {
+-    > div:not(.cvat-appearance-cuboid-orientation-checkboxes) {
++    > div:not(.cvat-appearance-cuboid-orientation-checkboxes):not(.cvat-appearance-point-cloud-settings) {
+         width: 100%;
+ 
+         > label {
+@@ -773,6 +773,82 @@
+     .ant-checkbox-wrapper {
+         margin-left: 0;
+     }
++
++    .cvat-appearance-cuboid-orientation-checkboxes {
++        display: flex;
++        flex-direction: column;
++        gap: $grid-unit-size * 0.5;
++        width: 100%;
++
++        .cvat-appearance-range-rings-row {
++            display: flex;
++            align-items: center;
++            justify-content: space-between;
++            width: 100%;
++
++            .cvat-appearance-range-rings-edit-btn {
++                padding: 0 4px;
++                height: 22px;
++                color: $text-color-secondary;
++
++                &:hover {
++                    color: $text-color;
++                }
++            }
++        }
++    }
++
++    .cvat-appearance-point-cloud-settings {
++        display: flex;
++        flex-direction: column;
++        width: 100%;
++        margin-top: $grid-unit-size;
++        padding-top: $grid-unit-size;
++        border-top: 1px solid $border-color-1;
++
++        .ant-slider {
++            width: 100%;
++            margin-left: 0;
++            margin-right: 0;
++        }
++
++        .cvat-appearance-point-color-radio-group,
++        .cvat-appearance-point-distance-presets {
++            display: flex;
++            width: 100%;
++            margin-bottom: $grid-unit-size * 0.75;
++
++            > label {
++                flex: 1;
++                text-align: center;
++                padding-left: 4px;
++                padding-right: 4px;
++            }
++        }
++
++        .cvat-appearance-point-range-header {
++            display: flex;
++            justify-content: space-between;
++            align-items: center;
++            width: 100%;
++        }
++
++        .cvat-appearance-point-reset-btn {
++            align-self: flex-start;
++            padding-left: 0;
++        }
++    }
++}
++
++.cvat-appearance-range-rings-popover {
++    width: 210px;
++
++    .cvat-appearance-range-rings-popover-actions {
++        display: flex;
++        justify-content: flex-end;
++        gap: $grid-unit-size;
++        margin-top: $grid-unit-size;
++    }
+ }
+ 
+ .cvat-context-menu-item.ant-menu-item {
+diff --git a/cvat-ui/src/cvat-canvas3d-wrapper.ts b/cvat-ui/src/cvat-canvas3d-wrapper.ts
+index 0d67284..7e1d693 100644
+--- a/cvat-ui/src/cvat-canvas3d-wrapper.ts
++++ b/cvat-ui/src/cvat-canvas3d-wrapper.ts
+@@ -11,10 +11,19 @@ import {
+     ViewsDOM,
+     CanvasMode,
+ } from 'cvat-canvas3d/src/typescript/canvas3d';
+-import { OrientationVisibility } from 'cvat-canvas3d/src/typescript/canvas3dModel';
++import {
++    OrientationVisibility,
++    PointColorMode,
++    POINT_DISTANCE_SLIDER_MAX,
++    POINT_HEIGHT_SLIDER_MIN,
++    POINT_HEIGHT_SLIDER_MAX,
++    DEFAULT_RANGE_RINGS,
++} from 'cvat-canvas3d/src/typescript/canvas3dModel';
+ 
+ export {
+     Canvas3d, MouseInteraction, ViewType, CameraAction, CanvasMode,
++    POINT_DISTANCE_SLIDER_MAX, POINT_HEIGHT_SLIDER_MIN, POINT_HEIGHT_SLIDER_MAX,
++    DEFAULT_RANGE_RINGS,
+ };
+ 
+-export type { ViewsDOM, OrientationVisibility };
++export type { ViewsDOM, OrientationVisibility, PointColorMode };
+diff --git a/cvat-ui/src/reducers/index.ts b/cvat-ui/src/reducers/index.ts
+index 0235530..bce3a3e 100644
+--- a/cvat-ui/src/reducers/index.ts
++++ b/cvat-ui/src/reducers/index.ts
+@@ -7,7 +7,7 @@ import { Canvas3d } from 'cvat-canvas3d/src/typescript/canvas3d';
+ import {
+     Canvas, RectDrawingMethod, CuboidDrawingMethod, RenderData,
+ } from 'cvat-canvas-wrapper';
+-import { OrientationVisibility } from 'cvat-canvas3d-wrapper';
++import { OrientationVisibility, PointColorMode } from 'cvat-canvas3d-wrapper';
+ import {
+     Webhook, MLModel, Organization, Job, Task, Project, Label, User,
+     QualityConflict, FramesMetaData, RQStatus, Event, Invitation, SerializedAPISchema,
+@@ -1077,6 +1077,18 @@ export interface WorkspaceSettingsState {
+     showTagsOnFrame: boolean;
+ }
+ 
++export interface PointCloudAppearance {
++    pointBrightness: number;
++    pointSize: number;
++    pointColorMode: PointColorMode;
++    pointDistanceRange: [number, number];
++    pointHeightRange: [number, number];
++    projectSelectedOnly: boolean;
++    showDistanceToEgo: boolean;
++    showRangeRings: boolean;
++    rangeRings: number[];
++}
++
+ export interface ShapesSettingsState {
+     colorBy: ColorBy;
+     opacity: number;
+@@ -1087,6 +1099,15 @@ export interface ShapesSettingsState {
+     showProjections: boolean;
+     showGroundTruth: boolean;
+     orientationVisibility: OrientationVisibility;
++    pointBrightness: number;
++    pointSize: number;
++    pointColorMode: PointColorMode;
++    pointDistanceRange: [number, number];
++    pointHeightRange: [number, number];
++    projectSelectedOnly: boolean;
++    showDistanceToEgo: boolean;
++    showRangeRings: boolean;
++    rangeRings: number[];
+ }
+ 
+ export interface SettingsState {
+diff --git a/cvat-ui/src/reducers/settings-reducer.ts b/cvat-ui/src/reducers/settings-reducer.ts
+index 2f06046..d0d5e0b 100644
+--- a/cvat-ui/src/reducers/settings-reducer.ts
++++ b/cvat-ui/src/reducers/settings-reducer.ts
+@@ -27,6 +27,15 @@ const defaultState: SettingsState = {
+             y: false,
+             z: false,
+         },
++        pointBrightness: 100,
++        pointSize: 3,
++        pointColorMode: 'original',
++        pointDistanceRange: [0, 150],
++        pointHeightRange: [-5, 10],
++        projectSelectedOnly: false,
++        showDistanceToEgo: false,
++        showRangeRings: false,
++        rangeRings: [10, 20, 30, 50],
+     },
+     workspace: {
+         autoSave: false,
+@@ -183,6 +192,15 @@ export default (state = defaultState, action: AnyAction): SettingsState => {
+                 },
+             };
+         }
++        case SettingsActionTypes.CHANGE_POINT_CLOUD_APPEARANCE: {
++            return {
++                ...state,
++                shapes: {
++                    ...state.shapes,
++                    ...action.payload.appearance,
++                },
++            };
++        }
+         case SettingsActionTypes.CHANGE_SHOW_UNLABELED_REGIONS: {
+             return {
+                 ...state,
+diff --git a/cvat-ui/src/utils/pcd-calibration.ts b/cvat-ui/src/utils/pcd-calibration.ts
+new file mode 100644
+index 0000000..605156c
+--- /dev/null
++++ b/cvat-ui/src/utils/pcd-calibration.ts
+@@ -0,0 +1,411 @@
++// Copyright (C) CVAT.ai Corporation
++//
++// SPDX-License-Identifier: MIT
++
++export interface NuScenesCameraCalib {
++    name: string;
++    K: number[]; // 9 floats (3x3 row-major)
++    T: number[]; // 16 floats (4x4 row-major T_lidar_to_cam)
++    width?: number;
++    height?: number;
++}
++
++export interface KittiCalib {
++    P2: number[]; // 12 floats (3x4 row-major)
++    R0: number[]; // 9 floats (3x3 row-major)
++    Tr: number[]; // 12 floats (3x4 row-major)
++}
++
++export interface ParsedPcdCalib {
++    nuscenes?: Record<string, NuScenesCameraCalib>;
++    kitti?: KittiCalib;
++}
++
++export type CameraProjectionModel =
++    | { kind: 'nuscenes'; cam: NuScenesCameraCalib }
++    | { kind: 'kitti'; kitti: KittiCalib };
++
++export interface ProjectedCuboidInput {
++    points: number[];
++    color: string;
++    selected: boolean;
++}
++
++function parseFloatTokens(raw: string): number[] {
++    return raw
++        .trim()
++        .split(/\s+/)
++        .map((t) => Number(t))
++        .filter((v) => Number.isFinite(v));
++}
++
++export function parsePcdCalibration(headerText: string): ParsedPcdCalib | null {
++    let text = headerText;
++    const binIdx = text.indexOf('DATA binary');
++    const ascIdx = text.indexOf('DATA ascii');
++    const cutIdx = [binIdx, ascIdx].filter((i) => i >= 0).sort((a, b) => a - b)[0];
++    if (cutIdx !== undefined) {
++        text = text.slice(0, cutIdx);
++    }
++
++    const nuscK: Record<string, number[]> = {};
++    const nuscT: Record<string, number[]> = {};
++    const nuscWH: Record<string, [number, number]> = {};
++
++    let kittiP2: number[] | null = null;
++    let kittiR0: number[] | null = null;
++    let kittiTr: number[] | null = null;
++
++    const lines = text.split(/\r?\n/);
++    for (let i = 0; i < lines.length; i++) {
++        const line = lines[i].trim();
++        if (line.startsWith('# NUSCENES_K_')) {
++            const colon = line.indexOf(':');
++            if (colon > 0) {
++                const cam = line.slice('# NUSCENES_K_'.length, colon).trim();
++                const vals = parseFloatTokens(line.slice(colon + 1));
++                if (vals.length >= 9) nuscK[cam] = vals.slice(0, 9);
++            }
++        } else if (line.startsWith('# NUSCENES_T_')) {
++            const colon = line.indexOf(':');
++            if (colon > 0) {
++                const cam = line.slice('# NUSCENES_T_'.length, colon).trim();
++                const vals = parseFloatTokens(line.slice(colon + 1));
++                if (vals.length >= 16) nuscT[cam] = vals.slice(0, 16);
++            }
++        } else if (line.startsWith('# NUSCENES_WH_')) {
++            const colon = line.indexOf(':');
++            if (colon > 0) {
++                const cam = line.slice('# NUSCENES_WH_'.length, colon).trim();
++                const vals = parseFloatTokens(line.slice(colon + 1));
++                if (vals.length >= 2) nuscWH[cam] = [vals[0], vals[1]];
++            }
++        } else if (line.startsWith('# CALIB_P2:')) {
++            const vals = parseFloatTokens(line.slice('# CALIB_P2:'.length));
++            if (vals.length >= 12) kittiP2 = vals.slice(0, 12);
++        } else if (line.startsWith('# CALIB_R0_rect:')) {
++            const vals = parseFloatTokens(line.slice('# CALIB_R0_rect:'.length));
++            if (vals.length >= 9) kittiR0 = vals.slice(0, 9);
++        } else if (line.startsWith('# CALIB_Tr_velo_to_cam:')) {
++            const vals = parseFloatTokens(line.slice('# CALIB_Tr_velo_to_cam:'.length));
++            if (vals.length >= 12) kittiTr = vals.slice(0, 12);
++        }
++    }
++
++    const nuscenes: Record<string, NuScenesCameraCalib> = {};
++    Object.keys(nuscK).forEach((camName) => {
++        if (nuscT[camName]) {
++            const wh = nuscWH[camName];
++            nuscenes[camName] = {
++                name: camName,
++                K: nuscK[camName],
++                T: nuscT[camName],
++                width: wh ? wh[0] : undefined,
++                height: wh ? wh[1] : undefined,
++            };
++        }
++    });
++
++    const hasNusc = Object.keys(nuscenes).length > 0;
++    const hasKitti = Boolean(kittiP2 && kittiR0 && kittiTr);
++    if (!hasNusc && !hasKitti) {
++        return null;
++    }
++
++    const out: ParsedPcdCalib = {};
++    if (hasNusc) out.nuscenes = nuscenes;
++    if (hasKitti && kittiP2 && kittiR0 && kittiTr) {
++        out.kitti = { P2: kittiP2, R0: kittiR0, Tr: kittiTr };
++    }
++    return out;
++}
++
++export function matchCameraCalib(
++    calib: ParsedPcdCalib,
++    imageName: string,
++    imageIndex?: number,
++): CameraProjectionModel | null {
++    if (calib.nuscenes) {
++        const keys = Object.keys(calib.nuscenes).sort((a, b) => b.length - a.length);
++        const upperName = imageName.toUpperCase();
++        const matchedKey = keys.find((k) => upperName.includes(k.toUpperCase()));
++        if (matchedKey) {
++            return { kind: 'nuscenes', cam: calib.nuscenes[matchedKey] };
++        }
++        if (keys.length === 1) {
++            return { kind: 'nuscenes', cam: calib.nuscenes[keys[0]] };
++        }
++        const alphaKeys = Object.keys(calib.nuscenes).sort();
++        if (imageIndex !== undefined && imageIndex >= 0 && imageIndex < alphaKeys.length) {
++            return { kind: 'nuscenes', cam: calib.nuscenes[alphaKeys[imageIndex]] };
++        }
++    }
++    if (calib.kitti) {
++        return { kind: 'kitti', kitti: calib.kitti };
++    }
++    return null;
++}
++
++const SOLID_EDGES: readonly [number, number][] = [
++    [0, 1], [1, 2], [2, 3], [3, 0],
++    [4, 5], [5, 6], [6, 7], [7, 4],
++    [0, 4], [1, 5], [2, 6], [3, 7],
++];
++
++const FRONT_DIAGONALS: readonly [number, number][] = [
++    [0, 2], [1, 3],
++];
++
++function computeCuboidCornersWorld(points: number[]): [number, number, number][] {
++    const cx = points[0];
++    const cy = points[1];
++    const cz = points[2];
++    const rx = points[3];
++    const ry = points[4];
++    const rz = points[5];
++    const sx = points[6];
++    const sy = points[7];
++    const sz = points[8];
++
++    // Three.js Euler 'XYZ' rotation matrix R = Rx(rx) * Ry(ry) * Rz(rz)
++    const cxR = Math.cos(rx);
++    const sxR = Math.sin(rx);
++    const cyR = Math.cos(ry);
++    const syR = Math.sin(ry);
++    const czR = Math.cos(rz);
++    const szR = Math.sin(rz);
++
++    const r00 = cyR * czR;
++    const r01 = -cyR * szR;
++    const r02 = syR;
++
++    const r10 = cxR * szR + sxR * syR * czR;
++    const r11 = cxR * czR - sxR * syR * szR;
++    const r12 = -sxR * cyR;
++
++    const r20 = sxR * szR - cxR * syR * czR;
++    const r21 = sxR * czR + cxR * syR * szR;
++    const r22 = cxR * cyR;
++
++    const hx = sx * 0.5;
++    const hy = sy * 0.5;
++    const hz = sz * 0.5;
++
++    // 0..3: +X front face, 4..7: -X rear face
++    const signs: readonly [number, number, number][] = [
++        [1, 1, 1],
++        [1, -1, 1],
++        [1, -1, -1],
++        [1, 1, -1],
++        [-1, 1, 1],
++        [-1, -1, 1],
++        [-1, -1, -1],
++        [-1, 1, -1],
++    ];
++
++    return signs.map(([gx, gy, gz]) => {
++        const lx = gx * hx;
++        const ly = gy * hy;
++        const lz = gz * hz;
++        return [
++            cx + r00 * lx + r01 * ly + r02 * lz,
++            cy + r10 * lx + r11 * ly + r12 * lz,
++            cz + r20 * lx + r21 * ly + r22 * lz,
++        ];
++    });
++}
++
++function toCameraCoords(
++    pt: readonly [number, number, number],
++    model: CameraProjectionModel,
++): [number, number, number] {
++    const [x, y, z] = pt;
++    if (model.kind === 'nuscenes') {
++        const { T } = model.cam;
++        return [
++            T[0] * x + T[1] * y + T[2] * z + T[3],
++            T[4] * x + T[5] * y + T[6] * z + T[7],
++            T[8] * x + T[9] * y + T[10] * z + T[11],
++        ];
++    }
++    const { Tr, R0 } = model.kitti;
++    const tx = Tr[0] * x + Tr[1] * y + Tr[2] * z + Tr[3];
++    const ty = Tr[4] * x + Tr[5] * y + Tr[6] * z + Tr[7];
++    const tz = Tr[8] * x + Tr[9] * y + Tr[10] * z + Tr[11];
++    return [
++        R0[0] * tx + R0[1] * ty + R0[2] * tz,
++        R0[3] * tx + R0[4] * ty + R0[5] * tz,
++        R0[6] * tx + R0[7] * ty + R0[8] * tz,
++    ];
++}
++
++function projectCameraPoint(
++    camPt: readonly [number, number, number],
++    model: CameraProjectionModel,
++    imgWidth: number,
++    imgHeight: number,
++): [number, number] | null {
++    const [xc, yc, zc] = camPt;
++    if (model.kind === 'nuscenes') {
++        const { K, width, height } = model.cam;
++        if (Math.abs(zc) < 1e-6) return null;
++        const u = (K[0] * xc + K[1] * yc + K[2] * zc) / zc;
++        const v = (K[3] * xc + K[4] * yc + K[5] * zc) / zc;
++        const sx = width && width > 0 ? imgWidth / width : 1;
++        const sy = height && height > 0 ? imgHeight / height : 1;
++        return [u * sx, v * sy];
++    }
++    const { P2 } = model.kitti;
++    const w = P2[8] * xc + P2[9] * yc + P2[10] * zc + P2[11];
++    if (Math.abs(w) < 1e-6) return null;
++    const u = (P2[0] * xc + P2[1] * yc + P2[2] * zc + P2[3]) / w;
++    const v = (P2[4] * xc + P2[5] * yc + P2[6] * zc + P2[7]) / w;
++    return [u, v];
++}
++
++function clipAndProjectSegment(
++    a: readonly [number, number, number],
++    b: readonly [number, number, number],
++    model: CameraProjectionModel,
++    imgWidth: number,
++    imgHeight: number,
++): [[number, number], [number, number]] | null {
++    const Z_NEAR = 0.1;
++    const za = a[2];
++    const zb = b[2];
++    if (za <= Z_NEAR && zb <= Z_NEAR) {
++        return null;
++    }
++
++    let pA: [number, number, number] = [a[0], a[1], a[2]];
++    let pB: [number, number, number] = [b[0], b[1], b[2]];
++    if (za <= Z_NEAR) {
++        const t = (Z_NEAR - za) / (zb - za);
++        pA = [
++            a[0] + t * (b[0] - a[0]),
++            a[1] + t * (b[1] - a[1]),
++            Z_NEAR,
++        ];
++    } else if (zb <= Z_NEAR) {
++        const t = (Z_NEAR - zb) / (za - zb);
++        pB = [
++            b[0] + t * (a[0] - b[0]),
++            b[1] + t * (a[1] - b[1]),
++            Z_NEAR,
++        ];
++    }
++
++    const uvA = projectCameraPoint(pA, model, imgWidth, imgHeight);
++    const uvB = projectCameraPoint(pB, model, imgWidth, imgHeight);
++    if (!uvA || !uvB) return null;
++    return [uvA, uvB];
++}
++
++export function drawProjectedCuboids(
++    ctx: CanvasRenderingContext2D,
++    imgWidth: number,
++    imgHeight: number,
++    model: CameraProjectionModel,
++    cuboids: ProjectedCuboidInput[],
++    options: { showDistanceToEgo: boolean },
++): void {
++    if (!cuboids.length || imgWidth <= 0 || imgHeight <= 0) return;
++    const scaleFactor = Math.max(1, imgWidth / 1000);
++
++    ctx.save();
++    cuboids.forEach((cuboid) => {
++        if (cuboid.points.length < 9) return;
++        const cornersWorld = computeCuboidCornersWorld(cuboid.points);
++        const cornersCam = cornersWorld.map((pt) => toCameraCoords(pt, model));
++
++        const solidProjected: [[number, number], [number, number]][] = [];
++        let hasPointNearImage = false;
++        const checkInView = (uv: [number, number]): boolean => (
++            uv[0] >= -imgWidth * 0.5 &&
++            uv[0] <= imgWidth * 1.5 &&
++            uv[1] >= -imgHeight * 0.5 &&
++            uv[1] <= imgHeight * 1.5
++        );
++
++        SOLID_EDGES.forEach(([i0, i1]) => {
++            const seg = clipAndProjectSegment(cornersCam[i0], cornersCam[i1], model, imgWidth, imgHeight);
++            if (seg) {
++                solidProjected.push(seg);
++                if (checkInView(seg[0]) || checkInView(seg[1])) {
++                    hasPointNearImage = true;
++                }
++            }
++        });
++
++        if (!hasPointNearImage || solidProjected.length === 0) return;
++
++        ctx.strokeStyle = cuboid.color;
++        ctx.lineWidth = (cuboid.selected ? 2.6 : 1.8) * scaleFactor;
++        ctx.setLineDash([]);
++        ctx.beginPath();
++        solidProjected.forEach(([p0, p1]) => {
++            ctx.moveTo(p0[0], p0[1]);
++            ctx.lineTo(p1[0], p1[1]);
++        });
++        ctx.stroke();
++
++        // Front face (+X) dashed X
++        const diagProjected: [[number, number], [number, number]][] = [];
++        FRONT_DIAGONALS.forEach(([i0, i1]) => {
++            const seg = clipAndProjectSegment(cornersCam[i0], cornersCam[i1], model, imgWidth, imgHeight);
++            if (seg) diagProjected.push(seg);
++        });
++        if (diagProjected.length > 0) {
++            ctx.setLineDash([6 * scaleFactor, 5 * scaleFactor]);
++            ctx.beginPath();
++            diagProjected.forEach(([p0, p1]) => {
++                ctx.moveTo(p0[0], p0[1]);
++                ctx.lineTo(p1[0], p1[1]);
++            });
++            ctx.stroke();
++            ctx.setLineDash([]);
++        }
++
++        if (options.showDistanceToEgo) {
++            let minU = Infinity;
++            let minV = Infinity;
++            let anyInFront = false;
++            cornersCam.forEach((camPt) => {
++                if (camPt[2] > 0.1) {
++                    const uv = projectCameraPoint(camPt, model, imgWidth, imgHeight);
++                    if (uv && Number.isFinite(uv[0]) && Number.isFinite(uv[1])) {
++                        anyInFront = true;
++                        if (uv[0] < minU) minU = uv[0];
++                        if (uv[1] < minV) minV = uv[1];
++                    }
++                }
++            });
++            if (!anyInFront) {
++                solidProjected.forEach(([p0, p1]) => {
++                    minU = Math.min(minU, p0[0], p1[0]);
++                    minV = Math.min(minV, p0[1], p1[1]);
++                });
++            }
++            if (Number.isFinite(minU) && Number.isFinite(minV)) {
++                const dist = Math.hypot(cuboid.points[0], cuboid.points[1]);
++                const text = `${dist.toFixed(1)} m`;
++                const fontSize = Math.round(13 * scaleFactor);
++                ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
++                const padX = Math.round(6 * scaleFactor);
++                const padY = Math.round(3 * scaleFactor);
++                const textW = Math.ceil(ctx.measureText(text).width);
++                const badgeW = textW + padX * 2;
++                const badgeH = fontSize + padY * 2;
++                const bx = Math.max(4, Math.min(imgWidth - badgeW - 4, minU));
++                const by = Math.max(4, Math.min(imgHeight - badgeH - 4, minV - badgeH - 3));
++
++                ctx.fillStyle = 'rgba(15, 20, 26, 0.82)';
++                ctx.fillRect(bx, by, badgeW, badgeH);
++                ctx.fillStyle = cuboid.color;
++                ctx.textBaseline = 'middle';
++                ctx.fillText(text, bx + padX, by + badgeH * 0.5);
++            }
++        }
++    });
++    ctx.restore();
++}

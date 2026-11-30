@@ -33,6 +33,8 @@ Focused, non-destructive 3D point cloud cuboid auto-labeling platform natively e
 - **Pose-Frustum-3D Dual-Branch:** KITTI / calibrated point cloud + context image (`yolov8s-seg.pt` + `yolov8s-pose.pt` + L-Shape fitting + 3D MOT).
 - **nuScenes 6-Camera LiDAR-First:** 360° 6-camera (`CAM_FRONT*` / `CAM_BACK*`) with `0.20m` BEV voxelized OBB fitting, pedestrian detachment, heavy-vehicle density-weighted track length locking, and open-vocab `yolov8s-worldv2.pt` + offline `clip/ViT-B-32.pt`.
 - **360° LiDAR-Only Fallback:** Automatic calibration-free fallback for multi-camera / uncalibrated 1080p tasks with 2-stage front/rear heading disambiguation and configurable `min_vehicle_points` filtering.
+- **Track Anchor-Frame Refinement:** Automatically selects each track's best-observed anchor frame (point density, completeness, range, and size consistency) and propagates consistent dimensions, class, and heading across the track while re-anchoring centers on the sensor-facing face.
+- **3D Point Cloud Appearance Controls:** Native CVAT Appearance controls for LiDAR point brightness, point size, colormap mode (`Original`, `Distance`, `Height`, `Intensity`), distance range slider with `30m / 50m / 80m / All` presets, height range filter, 3D→2D camera cuboid projection (`Project selected cuboid only`), `Show distance to ego`, and customizable concentric `Show range rings`.
 - **Non-Destructive CVAT Merger:** Chunked `PATCH ?action=create`, 3D BEV IoU deduplication, manual-work preservation, pre-upload snapshots, and one-click Surgical Receipt Undo.
 
 ## Testing

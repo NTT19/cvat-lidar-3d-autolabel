@@ -87,7 +87,7 @@ if [ "$BUILD_UI" -eq 1 ]; then
 
   STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sual-cvat-ui-build.XXXXXX")"
 
-  echo "[UI 1/4] Staging CVAT frontend packages from $CVAT_DIR into $STAGE_DIR..."
+  echo "[UI 1/5] Staging CVAT frontend packages from $CVAT_DIR into $STAGE_DIR..."
   cp "$CVAT_DIR/.yarnrc.yml" "$CVAT_DIR/package.json" "$CVAT_DIR/yarn.lock" "$STAGE_DIR/"
   for pkg in cvat-data cvat-core cvat-canvas cvat-canvas3d cvat-ui; do
     cp -R "$CVAT_DIR/$pkg" "$STAGE_DIR/$pkg"
@@ -101,23 +101,35 @@ if [ "$BUILD_UI" -eq 1 ]; then
   git -C "$STAGE_DIR" commit -q -m "base"
 
   if [ "$APPLY_VF" -eq 1 ] && [ -f "$VF_PATCH" ]; then
-    echo "[UI 2/4] Applying VF LiDAR 3D overlay patch: $VF_PATCH"
+    echo "[UI 2/5] Applying VF LiDAR 3D overlay patch: $VF_PATCH"
     git -C "$STAGE_DIR" apply --check "$VF_PATCH"
     git -C "$STAGE_DIR" apply "$VF_PATCH"
   else
-    echo "[UI 2/4] Skipping VF LiDAR 3D overlay patch (disabled or not found)."
+    echo "[UI 2/5] Skipping VF LiDAR 3D overlay patch (disabled or not found)."
   fi
 
-  echo "[UI 3/4] Applying native Auto Label Drawer UI integration..."
+  echo "[UI 3/5] Applying native Auto Label Drawer UI integration..."
   mkdir -p "$STAGE_DIR/cvat-ui/src/components/common"
   cp "$SCRIPT_DIR/src/components/common/auto-label-button.tsx" \
      "$STAGE_DIR/cvat-ui/src/components/common/auto-label-button.tsx"
   git -C "$STAGE_DIR" apply --check "$SCRIPT_DIR/autolabel-ui.patch"
   git -C "$STAGE_DIR" apply "$SCRIPT_DIR/autolabel-ui.patch"
 
+  if [ -f "$SCRIPT_DIR/point-cloud-appearance.patch" ]; then
+    echo "[UI 4/5] Applying 3D Point Cloud Appearance controls patch..."
+    if git -C "$STAGE_DIR" apply --check "$SCRIPT_DIR/point-cloud-appearance.patch"; then
+      git -C "$STAGE_DIR" apply "$SCRIPT_DIR/point-cloud-appearance.patch"
+    elif [ "$APPLY_VF" -eq 0 ]; then
+      echo "WARNING: point-cloud-appearance.patch requires VF patch (--no-vf was set); skipping." >&2
+    else
+      echo "ERROR: point-cloud-appearance.patch failed to apply." >&2
+      exit 1
+    fi
+  fi
+
   cp "$SCRIPT_DIR/Dockerfile.cvat-ui" "$STAGE_DIR/Dockerfile.cvat-ui"
 
-  echo "[UI 4/4] Building UI image $UI_IMAGE_TAG (dashboard URL: $DASHBOARD_URL)..."
+  echo "[UI 5/5] Building UI image $UI_IMAGE_TAG (dashboard URL: $DASHBOARD_URL)..."
   docker build \
     --file "$STAGE_DIR/Dockerfile.cvat-ui" \
     --build-arg "REACT_APP_AUTOLABEL_DASHBOARD_URL=$DASHBOARD_URL" \

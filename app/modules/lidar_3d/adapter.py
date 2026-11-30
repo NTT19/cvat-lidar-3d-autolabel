@@ -41,6 +41,8 @@ from app.modules.lidar_3d.pose_frustum_runner import (
     lidar_only_cuboids,
     load_pointcloud_and_calib,
 )
+from app.modules.lidar_3d.ego_motion import bev_keypoints, estimate_sequence_poses
+from app.modules.lidar_3d.track_anchor_refiner import refine_tracks_with_anchor_frame
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +134,22 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
             options=["shapes", "tracks"],
             description="Emit per-frame 3D cuboid shapes or multi-frame 3D cuboid tracks linked by global 3D MOT.",
             when_to_use="Keep 'tracks' for driving sequences (eliminates ID switches & yaw flicker); use 'shapes' for standalone frames.",
+        ),
+        ParameterSpec(
+            name="track_anchor_refine",
+            label="Track Anchor-Frame Cuboid Refinement",
+            type="bool",
+            default=True,
+            description="Picks the best-observed frame of each object track (dense, complete, close) and propagates its size, class and heading to all other frames, re-anchoring centers on the sensor-facing face.",
+            when_to_use="Keep enabled for sequences; disable to get raw per-frame cuboids.",
+        ),
+        ParameterSpec(
+            name="estimate_ego_motion",
+            label="Estimate Ego-Motion from LiDAR (no ego pose)",
+            type="bool",
+            default=True,
+            description="When frames lack ego pose (T_lidar_to_global), registers consecutive LiDAR sweeps (BEV correlation + ICP) so tracking runs in a consistent world frame and static objects stay linked.",
+            when_to_use="Keep enabled; only matters when the task has no nuScenes ego pose sidecar.",
         ),
         ParameterSpec(
             name="confidence",
@@ -740,6 +758,7 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
         all_shape_recs: List[IRRecord] = []
         tracks_by_id: Dict[int, List[Tuple[int, str, CuboidPrediction3D]]] = {}
         max_frame_idx = max((f for f, _ in frames), default=0)
+        preds_by_frame: Dict[int, List[CuboidPrediction3D]] = {}
 
         if use_nuscenes and mode != "lidar_only":
             assert nusc_bundle is not None
@@ -750,6 +769,7 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
 
             multimodal_records: List[Tuple[int, NuScenesFrameCalib, List[FrameCandidate3D]]] = []
             fallback_preds: Dict[int, List[CuboidPrediction3D]] = {}
+            bev_cache: Dict[int, np.ndarray] = {}
 
             for fidx, fpath in frames:
                 if should_cancel is not None and should_cancel():
@@ -801,8 +821,28 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
                     global_confidence_floor=global_conf,
                 )
                 multimodal_records.append((fidx, calib, cands))
+                bev_cache[fidx] = bev_keypoints(points_n)
                 if on_frame_complete is not None:
                     on_frame_complete(fidx, [])
+
+            if (
+                bool(params.get("estimate_ego_motion", True))
+                and len(multimodal_records) >= 2
+                and all(cal.T_lidar_to_global is None for _f, cal, _c in multimodal_records)
+            ):
+                poses, inliers = estimate_sequence_poses(
+                    [bev_cache[f] for f, _cal, _cands in multimodal_records]
+                )
+                for (_f, cal, _cands), pose in zip(multimodal_records, poses):
+                    cal.T_lidar_to_global = pose
+                mean_inl = float(np.mean(inliers[1:])) if len(inliers) > 1 else 1.0
+                total_dist = float(np.linalg.norm(poses[-1][:2, 3]))
+                logger.info(
+                    "Estimated LiDAR ego-motion across %d frames: mean_inlier=%.3f, net_dist=%.2fm",
+                    len(multimodal_records),
+                    mean_inl,
+                    total_dist,
+                )
 
             if pipeline.config.enable_sequence_tracking and multimodal_records:
                 refined_map = NuScenesGlobalTracker(pipeline.config).refine_sequence(multimodal_records)
@@ -816,17 +856,7 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
                 }
 
             for fidx, _fpath in frames:
-                preds = fallback_preds.get(fidx, refined_map.get(fidx, []))
-                frame_recs = self._predictions_to_shapes(fidx, preds, task_meta)
-                if output_mode == "tracks":
-                    for pred in preds:
-                        matched_label = _resolve_3d_label(pred.cls_type, task_meta.labels)
-                        if matched_label is None:
-                            continue
-                        tid = pred.track_id if pred.track_id > 0 else -(len(tracks_by_id) + 1)
-                        tracks_by_id.setdefault(tid, []).append((fidx, matched_label, pred))
-                else:
-                    all_shape_recs.extend(frame_recs)
+                preds_by_frame[fidx] = fallback_preds.get(fidx, refined_map.get(fidx, []))
         else:
             for fidx, fpath in frames:
                 if should_cancel is not None and should_cancel():
@@ -838,19 +868,25 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
                 else:
                     assert kitti_engine is not None
                     preds = kitti_engine.predict_pointcloud(fidx, fpath, mode=mode)
-                frame_recs = self._predictions_to_shapes(fidx, preds, task_meta)
-                if output_mode == "tracks":
-                    for pred in preds:
-                        matched_label = _resolve_3d_label(pred.cls_type, task_meta.labels)
-                        if matched_label is None:
-                            continue
-                        tid = pred.track_id if pred.track_id > 0 else -(len(tracks_by_id) + 1)
-                        tracks_by_id.setdefault(tid, []).append((fidx, matched_label, pred))
-                else:
-                    all_shape_recs.extend(frame_recs)
-
+                preds_by_frame[fidx] = preds
                 if on_frame_complete is not None:
+                    frame_recs = self._predictions_to_shapes(fidx, preds, task_meta)
                     on_frame_complete(fidx, frame_recs)
+
+        if bool(params.get("track_anchor_refine", True)) and len(preds_by_frame) >= 2:
+            preds_by_frame = refine_tracks_with_anchor_frame(preds_by_frame)
+
+        for fidx, _fpath in frames:
+            preds = preds_by_frame.get(fidx, [])
+            if output_mode == "tracks":
+                for pred in preds:
+                    matched_label = _resolve_3d_label(pred.cls_type, task_meta.labels)
+                    if matched_label is None:
+                        continue
+                    tid = pred.track_id if pred.track_id > 0 else -(len(tracks_by_id) + 1)
+                    tracks_by_id.setdefault(tid, []).append((fidx, matched_label, pred))
+            else:
+                all_shape_recs.extend(self._predictions_to_shapes(fidx, preds, task_meta))
 
         if output_mode != "tracks":
             return all_shape_recs

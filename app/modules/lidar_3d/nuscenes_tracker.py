@@ -843,6 +843,12 @@ class NuScenesGlobalTracker:
                             "branch": cand.branch_attr,
                             "camera": cand.camera,
                         },
+                        num_pts=int(cand.num_pts),
+                        fit_quality=(
+                            float(np.clip(cand.reproj_iou, 0.0, 1.0))
+                            if int(cand.num_pts) > 0
+                            else 0.0
+                        ),
                     )
                 )
             out_by_frame[fidx] = preds_sp
