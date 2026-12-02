@@ -231,6 +231,62 @@
 
       <div id="uploadFeedback" class="alert hidden"></div>
     </section>
+
+    <!-- Card 5: Auto QC -->
+    <section class="card">
+      <div class="card-header">
+        <h2>5. Auto QC</h2>
+        <span id="qcSummaryBadge" class="badge muted">Not run yet</span>
+      </div>
+
+      <p class="help-text">
+        Checks the job's current annotations (after your review) with 4 rules: abnormal size, box floating or sunk
+        against the local ground, duplicate boxes, and 180&deg; heading flips inside a track. Read-only: nothing is
+        written to CVAT. Save your edits in CVAT before running. Click an issue to jump to that frame and box.
+      </p>
+
+      <div class="row-actions">
+        <label class="inline-field">
+          <input id="qcCheckGround" type="checkbox" checked />
+          <span>Check ground (downloads each annotated frame's point cloud)</span>
+        </label>
+        <button id="runQcBtn" class="btn btn-primary" type="button">Run Auto QC</button>
+      </div>
+
+      <div id="qcFeedback" class="alert hidden"></div>
+      <div id="qcStats" class="stats-grid hidden">
+        <div class="stat"><span class="stat-label">Boxes</span><strong id="qcBoxes">0</strong></div>
+        <div class="stat"><span class="stat-label">OK</span><strong id="qcOk" class="qc-ok">0</strong></div>
+        <div class="stat"><span class="stat-label">REVIEW</span><strong id="qcReview" class="qc-review">0</strong></div>
+        <div class="stat"><span class="stat-label">POOR</span><strong id="qcPoor" class="qc-poor">0</strong></div>
+      </div>
+      <ol id="qcIssueList" class="qc-issues"></ol>
+    </section>
+
+    <!-- Card 6: Review timing -->
+    <section class="card">
+      <div class="card-header">
+        <h2>6. Review timing</h2>
+        <div class="row-actions">
+          <button id="refreshTimingBtn" class="btn btn-secondary" type="button">Refresh</button>
+          <a id="timingCsvLink" class="btn btn-secondary" href="#" download>Download CSV</a>
+        </div>
+      </div>
+      <p class="help-text">
+        Recorded automatically in the CVAT job: how long each cuboid stays selected and whether its geometry was
+        changed. "auto" = prelabels, "manual" = boxes drawn by hand (time drawing before the box exists is not
+        counted).
+      </p>
+      <div id="timingFeedback" class="alert hidden"></div>
+      <div class="tbl-wrap">
+        <table id="timingTable" class="timing-table hidden">
+          <thead>
+            <tr><th>Group</th><th>Boxes</th><th>Median s/box</th><th>Mean s/box</th><th>Edits/box</th><th>Accepted w/o edit</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <script src="static/app.js"></script>

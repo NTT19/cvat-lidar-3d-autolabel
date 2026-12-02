@@ -646,6 +646,167 @@
     }
   });
 
+  // ---------------------------------------------------------------- Auto QC
+  const QC_RULE_NAMES = {
+    size_abnormal: "Abnormal size",
+    floating_or_sunk: "Floating / sunk",
+    duplicate: "Duplicate box",
+    track_flip: "180° flip in track",
+    track_size: "Size jump in track",
+    prelabel_hint: "Check first",
+  };
+
+  function qcJobId() {
+    const fromInput = parseInt(el("inputJobId").value.trim(), 10);
+    if (Number.isFinite(fromInput)) return fromInput;
+    const fromTask = state.task && state.task.job_id;
+    return Number.isFinite(fromTask) ? fromTask : null;
+  }
+
+  function jumpToIssue(issue) {
+    if (!(window.parent && window.parent !== window)) {
+      showAlert(el("qcFeedback"), `Frame ${issue.frame}: open this panel from the CVAT job to jump there.`, "info");
+      return;
+    }
+    try {
+      window.parent.postMessage(
+        {
+          type: "sual:goto",
+          frame: issue.frame,
+          serverId: issue.shape_id ?? null,
+          trackId: issue.track_id ?? null,
+        },
+        window.location.origin
+      );
+    } catch (_) {}
+  }
+
+  function renderQcReport(report) {
+    el("qcStats").classList.remove("hidden");
+    el("qcBoxes").textContent = report.box_count;
+    el("qcOk").textContent = report.flags.OK;
+    el("qcReview").textContent = report.flags.REVIEW;
+    el("qcPoor").textContent = report.flags.POOR;
+
+    const n = report.issues.length;
+    const badge = el("qcSummaryBadge");
+    badge.textContent = n ? `${n} issue${n > 1 ? "s" : ""}` : "No issues";
+    badge.className = `badge ${report.flags.POOR ? "badge-err" : n ? "badge-warn" : "badge-ok"}`;
+
+    const list = el("qcIssueList");
+    list.innerHTML = "";
+    for (const issue of report.issues) {
+      const li = document.createElement("li");
+      li.className = `qc-issue qc-${issue.severity.toLowerCase()}`;
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      const sev = document.createElement("span");
+      sev.className = "qc-sev";
+      sev.textContent = issue.severity;
+      const where = document.createElement("span");
+      where.className = "qc-where";
+      where.textContent = `Frame ${issue.frame} · ${issue.label}${issue.track_id != null ? ` · track #${issue.track_id}` : issue.shape_id != null ? ` · #${issue.shape_id}` : ""}`;
+      const what = document.createElement("span");
+      what.className = "qc-what";
+      what.textContent = `${QC_RULE_NAMES[issue.rule] || issue.rule}: ${issue.message}`;
+      li.append(sev, where, what);
+      li.addEventListener("click", () => jumpToIssue(issue));
+      li.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          jumpToIssue(issue);
+        }
+      });
+      list.appendChild(li);
+    }
+
+    const ground = report.ground_checked
+      ? `Ground checked on ${report.ground_frames_checked}/${report.ground_frames_total} annotated frames.`
+      : "Ground rule skipped.";
+    showAlert(el("qcFeedback"), `${report.box_count} boxes checked. ${ground}`, n ? "warn" : "ok");
+  }
+
+  async function runQc() {
+    const jobId = qcJobId();
+    if (jobId == null) {
+      showAlert(el("qcFeedback"), "Enter a CVAT Job ID in section 1 first.", "warn");
+      return;
+    }
+    const btn = el("runQcBtn");
+    btn.disabled = true;
+    showAlert(el("qcFeedback"), `Running Auto QC on Job #${jobId}…`, "info");
+    try {
+      const report = await api("/api/qc/run", {
+        method: "POST",
+        body: JSON.stringify({ job_id: jobId, check_ground: el("qcCheckGround").checked }),
+      });
+      renderQcReport(report);
+    } catch (err) {
+      showAlert(el("qcFeedback"), `Auto QC failed: ${err.message}`, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  el("runQcBtn").addEventListener("click", runQc);
+
+  // ---------------------------------------------------------------- Review timing
+  function fmt(v, digits = 1) {
+    return v == null ? "—" : Number(v).toFixed(digits);
+  }
+
+  function timingRow(name, g) {
+    const tr = document.createElement("tr");
+    const cells = [
+      name,
+      g.boxes,
+      fmt(g.median_s),
+      fmt(g.mean_s),
+      fmt(g.edits_per_box, 2),
+      g.accepted_without_edit == null ? "—" : `${(100 * g.accepted_without_edit).toFixed(0)}%`,
+    ];
+    for (const c of cells) {
+      const td = document.createElement("td");
+      td.textContent = String(c);
+      tr.appendChild(td);
+    }
+    return tr;
+  }
+
+  async function refreshTiming() {
+    const jobId = qcJobId();
+    if (jobId == null) {
+      showAlert(el("timingFeedback"), "Enter a CVAT Job ID in section 1 first.", "warn");
+      return;
+    }
+    el("timingCsvLink").href = apiUrl(`/api/review-log/${jobId}.csv`);
+    try {
+      const s = await api(`/api/review-log/${jobId}/summary`);
+      const table = el("timingTable");
+      const body = table.querySelector("tbody");
+      body.innerHTML = "";
+      if (!s.boxes) {
+        table.classList.add("hidden");
+        showAlert(el("timingFeedback"), `No review activity recorded for Job #${jobId} yet.`, "info");
+        return;
+      }
+      body.appendChild(timingRow("All boxes", s));
+      for (const [k, g] of Object.entries(s.by_source)) body.appendChild(timingRow(`Source: ${k}`, g));
+      for (const [k, g] of Object.entries(s.by_label)) body.appendChild(timingRow(`Label: ${k}`, g));
+      for (const [k, g] of Object.entries(s.by_user)) body.appendChild(timingRow(`User: ${k}`, g));
+      table.classList.remove("hidden");
+      showAlert(
+        el("timingFeedback"),
+        `${s.boxes} boxes reviewed, ${fmt(s.total_s, 0)} s in total (${s.visits} visits; ${s.glanced_boxes} boxes only glanced at, under ${s.min_reviewed_s} s, are left out).`,
+        "ok"
+      );
+    } catch (err) {
+      showAlert(el("timingFeedback"), `Could not load timing: ${err.message}`, "err");
+    }
+  }
+
+  el("refreshTimingBtn").addEventListener("click", refreshTiming);
+
   el("inspectTaskBtn").addEventListener("click", inspectTask);
   el("cfgDataType").addEventListener("change", onDataTypeChange);
   el("cfgMethod").addEventListener("change", updateCapabilityView);

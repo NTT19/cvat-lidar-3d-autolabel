@@ -544,10 +544,25 @@ def stage_tune(ds: NuScenesMini, out_dir: Path, cache_dir: Path) -> NuScenesPipe
     return cfg
 
 
-def stage_eval(ds: NuScenesMini, out_dir: Path, cache_dir: Path) -> None:
-    """Evaluate tuned pipeline on held-out ``mini_val`` and ``scene-0061`` (10f & full)."""
+def _flip_line(stats: Dict[str, Any]) -> str:
+    if not stats or not stats.get("tp"):
+        return "n/a"
+    static = (
+        f", static {stats['static_flips']}/{stats['static_tp']}" if stats.get("static_tp") else ""
+    )
+    return f"{stats['flips']}/{stats['tp']} = {100 * stats['flip_rate']:.1f}%{static}"
+
+
+def stage_eval(ds: NuScenesMini, out_dir: Path, cache_dir: Path, vru_heading_mode: str = "full") -> None:
+    """Evaluate tuned pipeline on held-out ``mini_val`` and ``scene-0061`` (10f & full).
+
+    With ``vru_heading_mode="simplified"`` results are saved with a ``_simplified`` suffix and,
+    when the ``full`` results exist, the pedestrian / two-wheeler flip rates are compared.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg = load_tuned_config()
+    cfg.vru_heading_mode = vru_heading_mode
+    suffix = "" if vru_heading_mode == "full" else f"_{vru_heading_mode}"
     det = NuScenesDetector2D(PROJECT_ROOT)
 
     for tag, tokens in (
@@ -556,9 +571,16 @@ def stage_eval(ds: NuScenesMini, out_dir: Path, cache_dir: Path) -> None:
         ("scene0061_full", ds.scene_sample_tokens("scene-0061")),
     ):
         metrics = _evaluate_pipeline_tokens(ds, tokens, cfg, cache_dir, detector=det)
-        print(format_eval_table(metrics, title=f"Tuned Pipeline ({tag})"))
+        print(format_eval_table(metrics, title=f"Tuned Pipeline ({tag}, VRU heading: {vru_heading_mode})"))
         print(f"Temporal & overlap [{tag}]: {metrics.get('temporal_and_overlap', {})}")
-        (out_dir / f"tuned_{tag}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        (out_dir / f"tuned_{tag}{suffix}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
+        full_path = out_dir / f"tuned_{tag}.json"
+        if suffix and full_path.is_file():
+            full = json.loads(full_path.read_text(encoding="utf-8"))
+            print(f"180-deg flips, pedestrian + 2-wheelers [{tag}]:")
+            print(f"  full       : {_flip_line(full.get('flip_vru', {}))}")
+            print(f"  {vru_heading_mode:<11}: {_flip_line(metrics.get('flip_vru', {}))}")
 
         base_path = out_dir / f"baseline_{tag}.json"
         if base_path.is_file():
@@ -584,6 +606,12 @@ def main() -> int:
     parser.add_argument("--max-samples-per-scene", type=int, default=None)
     parser.add_argument("--out-dir", type=Path, default=EVAL_DIR)
     parser.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
+    parser.add_argument(
+        "--vru-heading-mode",
+        choices=["full", "simplified"],
+        default="full",
+        help="eval stage: pedestrian / cyclist heading from the full pose fitter or the simplified one",
+    )
     args = parser.parse_args()
 
     ds = NuScenesMini(dataroot=args.dataroot, version=args.version)
@@ -596,7 +624,7 @@ def main() -> int:
     elif args.stage == "tune":
         stage_tune(ds, args.out_dir, args.cache_dir)
     elif args.stage == "eval":
-        stage_eval(ds, args.out_dir, args.cache_dir)
+        stage_eval(ds, args.out_dir, args.cache_dir, vru_heading_mode=args.vru_heading_mode)
     return 0
 
 

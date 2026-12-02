@@ -1,6 +1,6 @@
 services:
   cvat_ui:
-    image: "${CVAT_AUTOLABEL_UI_IMAGE:-sual/cvat-ui:v2.74.1-vf-autolabel}"
+    image: "${CVAT_AUTOLABEL_UI_IMAGE:-sual/cvat-ui:v2.74.1-autolabel}"
 
   cvat_autolabel:
     container_name: cvat_autolabel
@@ -18,7 +18,7 @@ services:
       AUTOLABEL_WORKSPACES_DIR: "/app/workspaces"
       AUTOLABEL_MODELS_DIR: "/app/weights"
       AUTOLABEL_ENV_FILE: "/app/workspaces/.env.docker"
-      AUTOLABEL_POSE_FRUSTUM_DIR: "/app/pose-frustum-3d"
+      AUTOLABEL_POSE_FRUSTUM_DIR: "${AUTOLABEL_POSE_FRUSTUM_DIR:-/app}"
       AUTOLABEL_DEVICE: "${AUTOLABEL_DEVICE:-auto}"
       YOLO_AUTOINSTALL: "false"
       YOLO_CONFIG_DIR: "/tmp/.ultralytics"

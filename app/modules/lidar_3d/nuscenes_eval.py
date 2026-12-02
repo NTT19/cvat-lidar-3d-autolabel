@@ -4,6 +4,11 @@ Implements range filtering per nuScenes class, LiDAR/Radar non-empty GT filterin
 multi-threshold 2D center-distance Average Precision (0.5m, 1.0m, 2.0m, 4.0m) with
 101-point precision interpolation (min precision/recall = 0.1), true-positive error
 metrics (ATE, ASE, AOE at 2.0m), F1/Precision/Recall at 2.0m, and ``NDS_proxy``.
+
+Also reports the 180-degree flip rate: the share of true positives at 2.0m whose
+heading is off by more than ``FLIP_THRESHOLD_RAD`` (the box points backwards). It is
+broken down per class, per range bin and, when GT carries a speed, for static objects.
+This is the number the pose-guided VRU heading is meant to move.
 """
 
 from __future__ import annotations
@@ -32,6 +37,16 @@ DISTANCE_THRESHOLDS_M: Tuple[float, ...] = (0.5, 1.0, 2.0, 4.0)
 TP_EVAL_DIST_M: float = 2.0
 MIN_PRECISION: float = 0.1
 MIN_RECALL: float = 0.1
+
+# A heading error above 150 degrees counts as a 180-degree flip.
+FLIP_THRESHOLD_RAD: float = math.radians(150.0)
+# Range bins (metres from the LiDAR) used for the flip-rate breakdown.
+RANGE_BINS_M: Tuple[Tuple[float, float], ...] = ((0.0, 20.0), (20.0, 30.0), (30.0, float("inf")))
+# GT speed below this (m/s) counts as static, when GT has a velocity.
+STATIC_SPEED_MPS: float = 0.2
+# Classes without a meaningful front/back (excluded from flip statistics).
+NO_HEADING_CLASSES: Tuple[str, ...] = ("traffic_cone", "barrier")
+VRU_CLASSES: Tuple[str, ...] = ("pedestrian", "bicycle", "motorcycle")
 
 
 def _box_range_m(box: Sequence[float]) -> float:
@@ -73,25 +88,50 @@ def _orientation_error_aoe(p_yaw: float, g_yaw: float, cls_name: str) -> float:
     return float(diff)
 
 
+def _gt_speed(gt: Dict[str, Any]) -> Optional[float]:
+    vel = gt.get("velocity")
+    if vel is None or len(vel) < 2:
+        return None
+    vx, vy = float(vel[0]), float(vel[1])
+    if not (math.isfinite(vx) and math.isfinite(vy)):
+        return None
+    return math.hypot(vx, vy)
+
+
+def _range_bin_label(r: float) -> str:
+    for lo, hi in RANGE_BINS_M:
+        if lo <= r < hi:
+            return f"{lo:.0f}-{hi:.0f}m" if math.isfinite(hi) else f"{lo:.0f}m+"
+    return f"{RANGE_BINS_M[-1][0]:.0f}m+"
+
+
 def _accumulate_matches(
     preds_by_frame: Dict[str, List[Dict[str, Any]]],
     gts_by_frame: Dict[str, List[Dict[str, Any]]],
     cls_name: str,
     dist_th: float,
+    tp_details: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
-    """Match sorted predictions of one class against GT per frame at ``dist_th``."""
+    """Match sorted predictions of one class against GT per frame at ``dist_th``.
+
+    When ``tp_details`` is given, one dict per true positive is appended to it with the
+    GT range, the heading error and the GT speed (None when unknown).
+    """
     all_preds: List[Tuple[str, float, List[float]]] = []
     gt_per_frame: Dict[str, List[List[float]]] = {}
+    gt_speed_per_frame: Dict[str, List[Optional[float]]] = {}
     total_gt = 0
 
     all_frames = set(gts_by_frame.keys()) | set(preds_by_frame.keys())
     for fid in sorted(all_frames):
-        frame_gts = [
-            [float(v) for v in g["box"][:7]]
+        valid_gts = [
+            g
             for g in gts_by_frame.get(fid, [])
             if str(g.get("category")) == cls_name and _is_valid_gt(g, cls_name)
         ]
+        frame_gts = [[float(v) for v in g["box"][:7]] for g in valid_gts]
         gt_per_frame[fid] = frame_gts
+        gt_speed_per_frame[fid] = [_gt_speed(g) for g in valid_gts]
         total_gt += len(frame_gts)
 
         for p in preds_by_frame.get(fid, []):
@@ -131,6 +171,12 @@ def _accumulate_matches(
             trans_errs[idx] = best_d
             scale_errs[idx] = _scale_error_ase(p_box, g_box)
             orient_errs[idx] = _orientation_error_aoe(p_box[6], g_box[6], cls_name)
+            if tp_details is not None:
+                tp_details.append({
+                    "range_m": _box_range_m(g_box),
+                    "orient_err": float(orient_errs[idx]),
+                    "speed": gt_speed_per_frame[fid][best_j],
+                })
         else:
             fp[idx] = 1.0
 
@@ -161,6 +207,33 @@ def _compute_101pt_ap(tp: np.ndarray, fp: np.ndarray, total_gt: int) -> float:
     return float(np.mean(clipped) / (1.0 - MIN_PRECISION))
 
 
+def _flip_stats(details: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Count heading flips among true positives, overall, per range bin and for static GT."""
+    n = len(details)
+    flips = sum(1 for d in details if d["orient_err"] > FLIP_THRESHOLD_RAD)
+    by_range: Dict[str, Dict[str, Any]] = {}
+    for lo, hi in RANGE_BINS_M:
+        label = _range_bin_label(lo)
+        sub = [d for d in details if lo <= d["range_m"] < hi]
+        sub_flips = sum(1 for d in sub if d["orient_err"] > FLIP_THRESHOLD_RAD)
+        by_range[label] = {
+            "tp": len(sub),
+            "flips": sub_flips,
+            "flip_rate": round(sub_flips / len(sub), 4) if sub else None,
+        }
+    static = [d for d in details if d["speed"] is not None and d["speed"] < STATIC_SPEED_MPS]
+    static_flips = sum(1 for d in static if d["orient_err"] > FLIP_THRESHOLD_RAD)
+    return {
+        "tp": n,
+        "flips": flips,
+        "flip_rate": round(flips / n, 4) if n else None,
+        "by_range": by_range,
+        "static_tp": len(static),
+        "static_flips": static_flips,
+        "static_flip_rate": round(static_flips / len(static), 4) if static else None,
+    }
+
+
 def evaluate_nuscenes(
     preds_by_frame: Dict[str, List[Dict[str, Any]]],
     gts_by_frame: Dict[str, List[Dict[str, Any]]],
@@ -177,15 +250,23 @@ def evaluate_nuscenes(
     total_fp_2m = 0
     total_gt_all = 0
     total_pred_all = 0
+    all_tp_details: List[Dict[str, Any]] = []
+    vru_tp_details: List[Dict[str, Any]] = []
 
     for cls_name in classes:
         aps_by_dist: Dict[str, float] = {}
         ap_vals: List[float] = []
 
         # Primary 2.0m stats + TP errors
+        tp_details: List[Dict[str, Any]] = []
         tp2, fp2, te2, se2, oe2, n_gt = _accumulate_matches(
-            preds_by_frame, gts_by_frame, cls_name, TP_EVAL_DIST_M
+            preds_by_frame, gts_by_frame, cls_name, TP_EVAL_DIST_M, tp_details
         )
+        flip = None if cls_name in NO_HEADING_CLASSES else _flip_stats(tp_details)
+        if flip is not None:
+            all_tp_details.extend(tp_details)
+            if cls_name in VRU_CLASSES:
+                vru_tp_details.extend(tp_details)
         tp_count = int(np.sum(tp2))
         fp_count = int(np.sum(fp2))
         n_pred = len(tp2)
@@ -242,6 +323,7 @@ def evaluate_nuscenes(
             "ate": round(ate, 4),
             "ase": round(ase, 4),
             "aoe": None if aoe is None else round(aoe, 4),
+            "flip": flip,
         }
 
     mAP = float(np.mean(class_aps)) if class_aps else 0.0
@@ -276,6 +358,8 @@ def evaluate_nuscenes(
         "mASE": round(mASE, 4),
         "mAOE": round(mAOE, 4),
         "NDS_proxy": round(nds_proxy, 4),
+        "flip": _flip_stats(all_tp_details),
+        "flip_vru": _flip_stats(vru_tp_details),
         "per_class": per_class,
     }
 
@@ -292,18 +376,34 @@ def format_eval_table(metrics: Dict[str, Any], title: str = "nuScenes Evaluation
         ),
         (
             f"{'Class':<22} {'GT':>4} {'Pred':>5} {'TP':>4} {'P@2m':>6} {'R@2m':>6} "
-            f"{'F1@2m':>6} {'AP':>6} {'ATE':>6} {'ASE':>6} {'AOE':>6}"
+            f"{'F1@2m':>6} {'AP':>6} {'ATE':>6} {'ASE':>6} {'AOE':>6} {'Flip%':>6}"
         ),
-        "-" * 92,
+        "-" * 99,
     ]
     for cls_name, row in metrics["per_class"].items():
         if row["gt_count"] == 0 and row["pred_count"] == 0:
             continue
         aoe_str = "  n/a" if row["aoe"] is None else f"{row['aoe']:6.3f}"
+        flip = row.get("flip")
+        flip_str = "   n/a" if not flip or flip["flip_rate"] is None else f"{100 * flip['flip_rate']:6.1f}"
         lines.append(
             f"{cls_name:<22} {row['gt_count']:4d} {row['pred_count']:5d} {row['tp_2m']:4d} "
             f"{row['precision_2m']:6.3f} {row['recall_2m']:6.3f} {row['f1_2m']:6.3f} "
-            f"{row['ap']:6.3f} {row['ate']:6.3f} {row['ase']:6.3f} {aoe_str}"
+            f"{row['ap']:6.3f} {row['ate']:6.3f} {row['ase']:6.3f} {aoe_str} {flip_str}"
+        )
+    for key, name in (("flip", "all classes"), ("flip_vru", "pedestrian + 2-wheelers")):
+        stats = metrics.get(key)
+        if not stats or not stats["tp"]:
+            continue
+        bins = ", ".join(
+            f"{label}: {b['flips']}/{b['tp']}" for label, b in stats["by_range"].items() if b["tp"]
+        )
+        static = (
+            f"; static {stats['static_flips']}/{stats['static_tp']}" if stats["static_tp"] else ""
+        )
+        lines.append(
+            f"180-deg flips ({name}): {stats['flips']}/{stats['tp']} = {100 * stats['flip_rate']:.1f}% "
+            f"[{bins}{static}]"
         )
     return "\n".join(lines)
 

@@ -12,8 +12,11 @@ import {
     ReloadOutlined,
     ThunderboltOutlined,
 } from '@ant-design/icons';
+import { useDispatch } from 'react-redux';
 import { Job } from 'cvat-core-wrapper';
 import CVATTooltip from 'components/common/cvat-tooltip';
+import { activateObject, changeFrameAsync } from 'actions/annotation-actions';
+import { getCVATStore } from 'cvat-store';
 
 const DEFAULT_DASHBOARD_URL = '/autolabel';
 
@@ -103,19 +106,41 @@ function AutoLabelButton(props: Readonly<Props>): JSX.Element {
     const [uploadCompleted, setUploadCompleted] = useState(false);
 
     const dashboardUrl = buildAutoLabelDashboardUrl(taskId, jobId);
+    const dispatch = useDispatch();
+
+    // Auto QC issue list: jump to the issue's frame and select its box.
+    const jumpToObject = useCallback(async (frame: number, serverId: number | null): Promise<void> => {
+        setDrawerOpen(false);
+        await dispatch(changeFrameAsync(frame) as any);
+        if (serverId === null) {
+            return;
+        }
+        const { states } = getCVATStore().getState().annotation.annotations;
+        const target = states.find((objectState: any) => objectState.serverID === serverId);
+        if (target) {
+            dispatch(activateObject(target.clientID, null, null) as any);
+        }
+    }, [dispatch]);
 
     useEffect(() => {
         const onMessage = (event: MessageEvent): void => {
             if (event.origin !== window.location.origin) {
                 return;
             }
-            if (event.data && typeof event.data === 'object' && event.data.type === 'sual:upload_complete') {
+            const { data } = event;
+            if (!data || typeof data !== 'object') {
+                return;
+            }
+            if (data.type === 'sual:upload_complete') {
                 setUploadCompleted(true);
+            } else if (data.type === 'sual:goto' && variant === 'annotation' && Number.isInteger(data.frame)) {
+                const serverId = Number.isInteger(data.serverId) ? data.serverId : null;
+                jumpToObject(data.frame, serverId);
             }
         };
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, []);
+    }, [jumpToObject, variant]);
 
     const openDrawer = useCallback(() => {
         setHasOpened(true);

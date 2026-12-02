@@ -54,12 +54,14 @@ DEFAULT_KITTI_CALIB_DICT: Dict[str, np.ndarray] = {
 
 
 def find_pose_frustum_root(project_root: Path) -> Optional[Path]:
-    """Locate the ``pose-frustum-3d`` package directory inside or beside the project workspace."""
+    """Locate the ``pose_frustum`` package root (vendored in-repo first, then optional overrides)."""
     candidates: List[Path] = []
     env_dir = os.environ.get("AUTOLABEL_POSE_FRUSTUM_DIR", "").strip()
     if env_dir:
         candidates.append(Path(env_dir).expanduser())
     candidates.extend([
+        project_root,
+        Path(__file__).resolve().parents[3],
         project_root / "pose-frustum-3d",
         project_root.parent / "pose-frustum-3d",
     ])

@@ -31,7 +31,9 @@ RUN python -m pip install --upgrade pip setuptools wheel && \
     elif [ "$TORCH_VARIANT" != "cpu" ]; then \
         pip install --no-cache-dir --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" torch torchvision; \
     else \
-        pip install --no-cache-dir torch torchvision; \
+        # CPU wheels from the PyTorch index: the default PyPI wheels for Linux pull several
+        # GB of CUDA libraries (also on arm64), which a CPU image never uses.
+        pip install --no-cache-dir --index-url "https://download.pytorch.org/whl/cpu" torch torchvision; \
     fi && \
     pip install --no-cache-dir "opencv-python-headless>=4.8.0" && \
     grep -vE '^(lap|opencv-python)\b' /app/requirements.txt > /tmp/requirements-docker.txt && \
@@ -41,6 +43,7 @@ RUN python -m pip install --upgrade pip setuptools wheel && \
     (pip install --no-cache-dir --no-deps https://github.com/ultralytics/CLIP/archive/refs/heads/main.zip || true)
 
 COPY app /app/app
+COPY pose_frustum /app/pose_frustum
 
 RUN mkdir -p /app/weights /app/workspaces /tmp/.ultralytics
 

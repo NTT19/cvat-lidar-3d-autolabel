@@ -1,34 +1,30 @@
 diff --git a/cvat-canvas3d/src/typescript/canvas3d.ts b/cvat-canvas3d/src/typescript/canvas3d.ts
-index 4c49a01..77ddd14 100644
+index 28a9b0a..cf00400 100644
 --- a/cvat-canvas3d/src/typescript/canvas3d.ts
 +++ b/cvat-canvas3d/src/typescript/canvas3d.ts
-@@ -17,7 +17,14 @@ import {
+@@ -17,12 +17,19 @@ import {
      MergeData,
  } from './canvas3dModel';
  import {
--    Canvas3dView, Canvas3dViewImpl, VfCuboidCenter, VfCuboidReadout, ViewsDOM, CameraAction,
+-    Canvas3dView, Canvas3dViewImpl, ViewsDOM, CameraAction,
 +    Canvas3dView,
 +    Canvas3dViewImpl,
 +    DrawnCuboidSnapshot,
 +    PcdHeaderInfo,
-+    VfCuboidCenter,
-+    VfCuboidReadout,
 +    ViewsDOM,
 +    CameraAction,
  } from './canvas3dView';
  import { Master } from './master';
  
-@@ -25,6 +32,8 @@ interface Canvas3d {
+ interface Canvas3d {
      html(): ViewsDOM;
-     getVfCuboidCenter(): VfCuboidCenter | null;
-     getVfCuboidReadout(): VfCuboidReadout | null;
 +    getPcdHeader(): PcdHeaderInfo | null;
 +    getDrawnCuboids(): DrawnCuboidSnapshot[];
      setup(frameData: any, objectStates: any[]): void;
      isAbleToChangeFrame(): boolean;
      mode(): Mode;
-@@ -67,6 +76,14 @@ class Canvas3dImpl implements Canvas3d {
-         return this.view.getVfCuboidReadout();
+@@ -57,6 +64,13 @@ class Canvas3dImpl implements Canvas3d {
+         return this.view.html();
      }
  
 +    public getPcdHeader(): PcdHeaderInfo | null {
@@ -38,18 +34,17 @@ index 4c49a01..77ddd14 100644
 +    public getDrawnCuboids(): DrawnCuboidSnapshot[] {
 +        return this.view.getDrawnCuboids();
 +    }
-+
      public keyControls(keys: KeyboardEvent): void {
          this.view.keyControls(keys);
      }
-@@ -141,4 +158,4 @@ export {
+@@ -131,4 +145,4 @@ export {
      Canvas3dImpl as Canvas3d, ViewType, MouseInteraction, CameraAction, Mode as CanvasMode,
  };
  
 -export type { ViewsDOM };
 +export type { ViewsDOM, PcdHeaderInfo, DrawnCuboidSnapshot };
 diff --git a/cvat-canvas3d/src/typescript/canvas3dModel.ts b/cvat-canvas3d/src/typescript/canvas3dModel.ts
-index 12cc783..837eb16 100644
+index bd56e79..cf2a2a5 100644
 --- a/cvat-canvas3d/src/typescript/canvas3dModel.ts
 +++ b/cvat-canvas3d/src/typescript/canvas3dModel.ts
 @@ -73,6 +73,13 @@ export interface OrientationVisibility {
@@ -66,10 +61,10 @@ index 12cc783..837eb16 100644
  export interface Configuration {
      colorBy: string;
      shapeOpacity: number;
-@@ -83,6 +90,14 @@ export interface Configuration {
+@@ -81,6 +88,14 @@ export interface Configuration {
+     controlPointsSize: number;
+     focusedObjectPadding: number;
      orientationVisibility: OrientationVisibility;
-     showVfEgoVehicle: boolean;
-     showVfCameras: boolean;
 +    pointBrightness: number;
 +    pointSize: number;
 +    pointColorMode: PointColorMode;
@@ -81,10 +76,10 @@ index 12cc783..837eb16 100644
  }
  
  export enum UpdateReasons {
-@@ -204,6 +219,14 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
+@@ -200,6 +215,14 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
+                 selectedShapeOpacity: 60,
+                 focusedObjectPadding: 50,
                  controlPointsSize: consts.BASE_POINT_SIZE,
-                 showVfEgoVehicle: false,
-                 showVfCameras: true,
 +                pointBrightness: 100,
 +                pointSize: 3,
 +                pointColorMode: 'original',
@@ -96,7 +91,7 @@ index 12cc783..837eb16 100644
                  orientationVisibility: {
                      x: false,
                      y: false,
-@@ -446,6 +469,58 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
+@@ -437,6 +460,58 @@ export class Canvas3dModelImpl extends MasterImpl implements Canvas3dModel {
              );
          }
  
@@ -156,14 +151,14 @@ index 12cc783..837eb16 100644
      }
  
 diff --git a/cvat-canvas3d/src/typescript/canvas3dView.ts b/cvat-canvas3d/src/typescript/canvas3dView.ts
-index 46d3664..49e0f9f 100644
+index 695c101..ff456af 100644
 --- a/cvat-canvas3d/src/typescript/canvas3dView.ts
 +++ b/cvat-canvas3d/src/typescript/canvas3dView.ts
-@@ -18,7 +18,14 @@ import {
+@@ -18,10 +18,31 @@ import {
      createCuboidEdges, removeCuboidEdges, CuboidModel, makeCornerPointsMatrix,
  } from './cuboid';
  import { ObjectState, ObjectType } from '.';
--import { disposeObject3D, disposeScene } from './utils';
+-import { disposeScene } from './utils';
 +import {
 +    createFloatingTextSprite,
 +    createRangeRingsGroup,
@@ -172,13 +167,7 @@ index 46d3664..49e0f9f 100644
 +    FloatingTextSpriteHandle,
 +    turboColormap,
 +} from './utils';
- import {
-     createVfCuboidAxisLabels, createVfEgoVehicle, VF_EGO_CAMERAS, VF_EGO_VEHICLE,
- } from './vfEgoVehicle';
-@@ -30,9 +37,23 @@ export interface VfCuboidReadout {
-     readonly dragView: ViewType | null;
- }
- 
++
 +export interface PcdHeaderInfo {
 +    readonly frame: number | null;
 +    readonly header: string;
@@ -190,19 +179,18 @@ index 46d3664..49e0f9f 100644
 +    readonly color: string;
 +    readonly visible: boolean;
 +}
-+
+ 
  export interface Canvas3dView {
      html(): ViewsDOM;
-     getVfCuboidReadout(): VfCuboidReadout | null;
 +    getPcdHeader(): PcdHeaderInfo | null;
 +    getDrawnCuboids(): DrawnCuboidSnapshot[];
      render(): void;
      keyControls(keys: KeyboardEvent): void;
      focusObjectByClientId(clientID: number, animate?: boolean): void;
-@@ -146,6 +167,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -130,6 +151,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         cuboid: CuboidModel;
+     }>;
      private hoverNeedsUpdate: boolean;
-     private vfCuboidLabels: ReturnType<typeof createVfCuboidAxisLabels> | null = null;
-     private vfCuboidReadout: VfCuboidReadout | null = null;
 +    private pointCloudGeometry: THREE.BufferGeometry | null = null;
 +    private perspectivePointsMaterial: THREE.PointsMaterial | null = null;
 +    private orthoPointsMaterial: THREE.PointsMaterial | null = null;
@@ -216,7 +204,7 @@ index 46d3664..49e0f9f 100644
  
      public focusObjectByClientId(clientID: number, animate: boolean = true): void {
          const cuboidModel = this.drawnObjects[clientID];
-@@ -1419,6 +1450,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1401,6 +1432,9 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                          }
                      } else {
                          model.data.image.imageData.arrayBuffer().then((data) => {
@@ -226,7 +214,7 @@ index 46d3664..49e0f9f 100644
                              const defaultImpl = console.error;
                              // loader.parse will throw some errors to console when nan values are in PCD file
                              // there is not way to prevent it, because three.js opinion is that nan values
-@@ -1539,6 +1573,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1518,6 +1552,11 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
                  // in case of changing control points size, need to update all helper points size
                  this.updateHelperPointsSize(view);
              });
@@ -238,10 +226,10 @@ index 46d3664..49e0f9f 100644
          } else if (reason === UpdateReasons.SHAPE_ACTIVATED) {
              this.deactivateObject();
              this.activateObject();
-@@ -1665,6 +1704,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1643,6 +1682,16 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+     }
  
      private clearScene(): void {
-         this.vfCuboidLabels = null;
 +        this.pointCloudGeometry = null;
 +        this.perspectivePointsMaterial = null;
 +        this.orthoPointsMaterial = null;
@@ -255,7 +243,7 @@ index 46d3664..49e0f9f 100644
          Object.entries(this.drawnObjects).forEach(([clientID, { cuboid }]) => {
              this.removeSceneChildren(cuboid, +clientID);
          });
-@@ -1869,6 +1918,35 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1794,6 +1843,35 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
          points.material.size = 0.05;
          points.material.color.set(new THREE.Color(0xffffff));
  
@@ -291,7 +279,7 @@ index 46d3664..49e0f9f 100644
          const { controls } = this.views.perspective;
          controls.mouseButtons.wheel = CameraControls.ACTION.DOLLY;
  
-@@ -1919,8 +1997,14 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1843,8 +1921,14 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
          (topScenePlane as any).verticesNeedUpdate = true;
          // eslint-disable-next-line no-param-reassign
          points.material = material;
@@ -307,7 +295,7 @@ index 46d3664..49e0f9f 100644
          this.views.top.scene.add(topCloud);
          this.views.top.scene.add(topScenePlane);
          // Setup Side View
-@@ -1944,6 +2028,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1868,6 +1952,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
          (sideScenePlane.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
          (sideScenePlane as any).verticesNeedUpdate = true;
          const sideCloud = points.clone();
@@ -315,7 +303,7 @@ index 46d3664..49e0f9f 100644
          this.views.side.scene.add(sideCloud);
          this.views.side.scene.add(sideScenePlane);
          // Setup front View
-@@ -1966,12 +2051,246 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -1890,12 +1975,246 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
          (frontScenePlane.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
          (frontScenePlane as any).verticesNeedUpdate = true;
          const frontCloud = points.clone();
@@ -562,16 +550,16 @@ index 46d3664..49e0f9f 100644
      }
  
      private positionAllViews(x: number, y: number, z: number, animation: boolean): void {
-@@ -2088,6 +2407,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+@@ -2011,6 +2330,7 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+     };
  
      public render(): void {
-         this.updateVfCuboidLabels();
 +        this.updateCuboidDistanceLabels();
          Object.keys(this.views).forEach((view: string): void => {
              const viewType = this.views[view as keyof Views];
              if (!(viewType.controls && viewType.camera && viewType.rayCaster)) return;
-@@ -2628,6 +2948,26 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
-         return this.vfCuboidReadout;
+@@ -2547,6 +2867,26 @@ export class Canvas3dViewImpl implements Canvas3dView, Listener {
+         }
      }
  
 +    public getPcdHeader(): PcdHeaderInfo | null {
@@ -622,7 +610,7 @@ index 1835b50..8a89cda 100644
 +    DEFAULT_RANGE_RINGS,
  };
 diff --git a/cvat-canvas3d/src/typescript/cuboid.ts b/cvat-canvas3d/src/typescript/cuboid.ts
-index 58f748b..75555ca 100644
+index 5df51fc..a8b7d03 100644
 --- a/cvat-canvas3d/src/typescript/cuboid.ts
 +++ b/cvat-canvas3d/src/typescript/cuboid.ts
 @@ -267,8 +267,12 @@ export class CuboidModel {
@@ -1258,10 +1246,10 @@ index d170bef..a8bfb33 100644
                          )}
                          {is2D && (
 diff --git a/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx b/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
-index b6cddd1..99c8004 100644
+index ad14fd4..0c62a5f 100644
 --- a/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
 +++ b/cvat-ui/src/components/annotation-page/canvas/views/canvas3d/canvas-wrapper3D.tsx
-@@ -36,7 +36,7 @@ import {
+@@ -34,7 +34,7 @@ import {
  import getHiddenZLayers from 'utils/get-hidden-z-layers';
  import { shallowEqual } from 'utils/redux';
  import {
@@ -1270,7 +1258,7 @@ index b6cddd1..99c8004 100644
  } from 'cvat-canvas3d-wrapper';
  
  import CVATTooltip from 'components/common/cvat-tooltip';
-@@ -138,6 +138,14 @@ interface StateToProps {
+@@ -134,6 +134,14 @@ interface StateToProps {
      outlineColor: string;
      colorBy: ColorBy;
      orientationVisibility: OrientationVisibility;
@@ -1285,7 +1273,7 @@ index b6cddd1..99c8004 100644
      controlPointsSize: number;
      focusedObjectPadding: number;
      frameFetching: boolean;
-@@ -199,6 +207,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
+@@ -195,6 +203,8 @@ function mapStateToProps(state: CombinedState): StateToProps {
              },
              shapes: {
                  opacity, colorBy, selectedOpacity, outlined, outlineColor, orientationVisibility,
@@ -1294,7 +1282,7 @@ index b6cddd1..99c8004 100644
              },
          },
      } = state;
-@@ -218,6 +228,14 @@ function mapStateToProps(state: CombinedState): StateToProps {
+@@ -214,6 +224,14 @@ function mapStateToProps(state: CombinedState): StateToProps {
          outlined,
          outlineColor,
          orientationVisibility,
@@ -1309,7 +1297,7 @@ index b6cddd1..99c8004 100644
          controlPointsSize,
          focusedObjectPadding,
          activeLabelID,
-@@ -598,6 +616,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+@@ -591,6 +609,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
          outlined,
          outlineColor,
          orientationVisibility,
@@ -1324,7 +1312,7 @@ index b6cddd1..99c8004 100644
          controlPointsSize,
          focusedObjectPadding,
          selectedOpacity,
-@@ -842,6 +868,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+@@ -835,6 +861,14 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
              shapeOpacity: opacity,
              selectedShapeOpacity: selectedOpacity,
              orientationVisibility,
@@ -1339,7 +1327,7 @@ index b6cddd1..99c8004 100644
              outlinedBorders: outlined ? outlineColor : false,
              controlPointsSize,
              focusedObjectPadding,
-@@ -850,7 +884,9 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
+@@ -843,7 +877,9 @@ const Canvas3DWrapperComponent = React.memo((props: Props): null => {
          opacity, outlined, outlineColor,
          selectedOpacity, colorBy, focusedObjectPadding,
          orientationVisibility, controlPointsSize,
@@ -1351,7 +1339,7 @@ index b6cddd1..99c8004 100644
  
      useEffect(() => {
 diff --git a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
-index 7afd8bf..75f6696 100644
+index 7afd8bf..cb0580b 100644
 --- a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
 +++ b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
 @@ -3,7 +3,9 @@
@@ -1432,10 +1420,10 @@ index 7afd8bf..75f6696 100644
 +            setCanvasRevision((v) => v + 1);
 +        };
 +        perspectiveCanvas.addEventListener('canvas.setup', onCanvasEvent);
-+        perspectiveCanvas.addEventListener('canvas.vfcenter', onCanvasEvent);
++        perspectiveCanvas.addEventListener('canvas.edited', onCanvasEvent);
 +        return () => {
 +            perspectiveCanvas.removeEventListener('canvas.setup', onCanvasEvent);
-+            perspectiveCanvas.removeEventListener('canvas.vfcenter', onCanvasEvent);
++            perspectiveCanvas.removeEventListener('canvas.edited', onCanvasEvent);
 +        };
 +    }, [canvasInstance]);
 +

@@ -1,0 +1,1996 @@
+// Liquid Glass theme for the T019 CVAT build.
+// SPDX-License-Identifier: MIT
+//
+// Look: a coloured mesh wallpaper, light glass cards floating on it (sidebars,
+// view panels), dark glass chips floating over the black 3D canvas.
+//
+// Performance rules:
+// 1. Light cards sit on a static wallpaper. Blurring a smooth static gradient
+//    looks the same as not blurring it, so they use translucent fills only.
+// 2. Real backdrop blur is used only on small things: controls drawn over the
+//    WebGL canvas (a few buttons and the VF panel) and short-lived popups.
+//    Blur cost scales with area, so these stay cheap even while the canvas redraws.
+// 3. Drawers and modals are large and cover the canvas: high alpha, no blur.
+// 4. Only colours transition. No animated blur, shadow or size.
+// 5. Off switch: ?glass=off, prefers-reduced-transparency, or no backdrop-filter
+//    support all fall back to near-opaque surfaces.
+
+// ---------------------------------------------------------------------------
+// Tones. Every accent colour in the theme derives from these few variables, so a
+// new tone is one block. Default is "aurora"; pick another with ?tone=ocean etc.
+// ---------------------------------------------------------------------------
+html.cvat-lg {
+    // aurora: violet accent, violet / cyan / pink / mint light.
+    --lg-accent: #6a4cff;
+    --lg-accent-hi: #8a72ff;
+    --lg-accent-lo: #5536f0;
+    --lg-base-1: #eeebfb;
+    --lg-base-2: #e9f1fb;
+    --lg-blob-1: rgba(150, 120, 255, 55%);
+    --lg-blob-2: rgba(90, 210, 240, 45%);
+    --lg-blob-3: rgba(250, 150, 210, 42%);
+    --lg-blob-4: rgba(120, 230, 190, 38%);
+}
+
+html.cvat-lg[data-lg-tone='ocean'] {
+    --lg-accent: #087f8b;
+    --lg-accent-hi: #15a0ac;
+    --lg-accent-lo: #066a74;
+    --lg-base-1: #e6f3f5;
+    --lg-base-2: #e8eff9;
+    --lg-blob-1: rgba(40, 190, 200, 45%);
+    --lg-blob-2: rgba(80, 140, 255, 42%);
+    --lg-blob-3: rgba(110, 230, 190, 40%);
+    --lg-blob-4: rgba(160, 200, 255, 45%);
+}
+
+html.cvat-lg[data-lg-tone='sunset'] {
+    --lg-accent: #d23c4c;
+    --lg-accent-hi: #ea5d68;
+    --lg-accent-lo: #b52f3e;
+    --lg-base-1: #fbefe9;
+    --lg-base-2: #f8ecf3;
+    --lg-blob-1: rgba(255, 150, 120, 50%);
+    --lg-blob-2: rgba(255, 200, 110, 42%);
+    --lg-blob-3: rgba(240, 130, 200, 40%);
+    --lg-blob-4: rgba(170, 150, 255, 35%);
+}
+
+html.cvat-lg {
+    --lg-accent-soft: color-mix(in srgb, var(--lg-accent) 14%, transparent);
+    --lg-accent-ring: color-mix(in srgb, var(--lg-accent) 26%, transparent);
+    --lg-accent-glow: color-mix(in srgb, var(--lg-accent) 32%, transparent);
+    --lg-wallpaper: linear-gradient(135deg, var(--lg-base-1) 0%, var(--lg-base-2) 100%);
+
+    // Light glass cards.
+    --lg-card:
+        radial-gradient(130% 55% at 50% 0%, rgba(255, 255, 255, 55%) 0%, rgba(255, 255, 255, 0%) 70%),
+        linear-gradient(180deg, rgba(255, 255, 255, 62%) 0%, rgba(255, 255, 255, 40%) 100%);
+    --lg-card-rim:
+        inset 0 1px 0 rgba(255, 255, 255, 95%),
+        inset 0 -1px 0 rgba(255, 255, 255, 35%),
+        inset 0 0 0 1px rgba(255, 255, 255, 45%);
+    --lg-card-shadow: 0 0 0 0.5px rgba(30, 41, 70, 12%), 0 10px 30px rgba(30, 41, 70, 12%);
+
+    // Dark glass for controls over the 3D canvas.
+    --lg-dark: rgba(34, 38, 50, 42%);
+    --lg-dark-solid: rgba(34, 38, 50, 88%);
+    --lg-dark-rim:
+        inset 0 1px 0 rgba(255, 255, 255, 30%),
+        inset 0 0 0 1px rgba(255, 255, 255, 16%);
+    --lg-dark-shadow: 0 6px 20px rgba(0, 0, 0, 35%);
+
+    // Light popups with blur, and their fallback.
+    --lg-pop: rgba(255, 255, 255, 74%);
+    --lg-pop-solid: rgba(252, 253, 255, 96%);
+    --lg-pop-dark: rgba(30, 32, 40, 72%);
+    --lg-blur: blur(20px) saturate(180%);
+    --lg-blur-dark: blur(14px) saturate(160%) brightness(1.1);
+
+    --lg-sheet: rgba(248, 250, 254, 94%);
+
+    --lg-ink: #1c2333;
+    --lg-ink-2: rgba(28, 35, 51, 62%);
+    --lg-hover: rgba(255, 255, 255, 60%);
+    --lg-track: rgba(120, 125, 145, 16%);
+
+    --lg-accent-text: var(--lg-accent);
+    --lg-seg: rgba(255, 255, 255, 92%);
+    --lg-seg-shadow: 0 1px 3px rgba(30, 41, 70, 14%), 0 0 0 0.5px rgba(30, 41, 70, 8%), 0 6px 14px rgba(30, 41, 70, 10%);
+    --lg-btn: linear-gradient(180deg, rgba(255, 255, 255, 78%) 0%, rgba(255, 255, 255, 46%) 100%);
+    --lg-btn-hover: linear-gradient(180deg, rgba(255, 255, 255, 95%) 0%, rgba(255, 255, 255, 65%) 100%);
+    --lg-btn-shadow: 0 2px 6px rgba(30, 41, 70, 12%);
+    --lg-spec-1: rgba(255, 255, 255, 85%);
+    --lg-spec-2: rgba(255, 255, 255, 30%);
+    --lg-line: rgba(30, 41, 70, 10%);
+    --lg-input: rgba(255, 255, 255, 70%);
+
+    --lg-r-sm: 8px;
+    --lg-r-md: 12px;
+    --lg-r-lg: 18px;
+    --lg-gap: 8px;
+}
+
+// ---------------------------------------------------------------------------
+// Dark mode (default): deep space behind smoky glass.
+// ---------------------------------------------------------------------------
+html.cvat-lg[data-lg-mode='dark'] {
+    color-scheme: dark;
+
+    --lg-base-1: color-mix(in srgb, var(--lg-accent) 7%, #04060f);
+    --lg-base-2: color-mix(in srgb, var(--lg-accent) 13%, #090c22);
+    --lg-wallpaper:
+        linear-gradient(
+            115deg,
+            rgba(0, 0, 0, 0%) 28%,
+            color-mix(in srgb, var(--lg-accent) 9%, transparent) 44%,
+            rgba(220, 215, 255, 7%) 50%,
+            color-mix(in srgb, var(--lg-accent) 9%, transparent) 56%,
+            rgba(0, 0, 0, 0%) 72%
+        ),
+        radial-gradient(120% 80% at 50% 115%, color-mix(in srgb, var(--lg-accent) 22%, transparent) 0%, rgba(0, 0, 0, 0%) 60%),
+        linear-gradient(160deg, var(--lg-base-1) 0%, var(--lg-base-2) 100%);
+
+    --lg-card:
+        radial-gradient(130% 55% at 50% 0%, rgba(255, 255, 255, 9%) 0%, rgba(255, 255, 255, 0%) 70%),
+        linear-gradient(180deg, rgba(28, 32, 60, 62%) 0%, rgba(14, 17, 38, 52%) 100%);
+    --lg-card-rim:
+        inset 0 1px 0 rgba(255, 255, 255, 16%),
+        inset 0 -1px 0 rgba(255, 255, 255, 4%),
+        inset 0 0 0 1px rgba(255, 255, 255, 7%);
+    --lg-card-shadow: 0 0 0 0.5px rgba(0, 0, 0, 60%), 0 14px 40px rgba(0, 0, 0, 45%);
+
+    --lg-pop: rgba(26, 29, 54, 70%);
+    --lg-pop-solid: rgba(22, 25, 48, 97%);
+    --lg-sheet: rgba(15, 18, 38, 95%);
+
+    --lg-ink: #eceffe;
+    --lg-ink-2: rgba(236, 239, 255, 62%);
+    --lg-hover: rgba(255, 255, 255, 10%);
+    --lg-track: rgba(255, 255, 255, 7%);
+    --lg-line: rgba(255, 255, 255, 8%);
+    --lg-input: rgba(255, 255, 255, 6%);
+
+    --lg-accent-text: color-mix(in srgb, var(--lg-accent) 55%, #fff);
+    --lg-accent-soft: color-mix(in srgb, var(--lg-accent) 24%, transparent);
+    --lg-accent-glow: color-mix(in srgb, var(--lg-accent) 55%, transparent);
+    --lg-seg: linear-gradient(180deg, rgba(255, 255, 255, 22%) 0%, rgba(255, 255, 255, 12%) 100%);
+    --lg-seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 25%), inset 0 0 0 1px rgba(255, 255, 255, 8%), 0 4px 12px rgba(0, 0, 0, 30%);
+    --lg-btn: linear-gradient(180deg, rgba(255, 255, 255, 19%) 0%, rgba(255, 255, 255, 7%) 100%);
+    --lg-btn-hover: linear-gradient(180deg, rgba(255, 255, 255, 22%) 0%, rgba(255, 255, 255, 8%) 100%);
+    --lg-btn-shadow: 0 3px 10px rgba(0, 0, 0, 35%);
+    --lg-spec-1: rgba(225, 230, 255, 42%);
+    --lg-spec-2: rgba(225, 230, 255, 12%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    html.cvat-lg {
+        --lg-card: linear-gradient(180deg, #fbfcfe 0%, #f3f5f9 100%);
+        --lg-dark: rgba(34, 38, 50, 96%);
+        --lg-pop: rgba(252, 253, 255, 100%);
+        --lg-pop-dark: rgba(30, 32, 40, 100%);
+        --lg-blur: none;
+        --lg-blur-dark: none;
+        --lg-sheet: rgba(248, 250, 254, 100%);
+    }
+
+    html.cvat-lg[data-lg-mode='dark'] {
+        --lg-card: linear-gradient(180deg, #1b1f38 0%, #141831 100%);
+        --lg-pop: rgba(22, 25, 48, 100%);
+        --lg-sheet: rgba(15, 18, 38, 100%);
+    }
+}
+
+@mixin lg-card($radius: var(--lg-r-lg)) {
+    border-radius: $radius;
+    background: var(--lg-card);
+    box-shadow: var(--lg-card-rim), var(--lg-card-shadow);
+}
+
+@mixin lg-blur($fill, $solid, $filter: var(--lg-blur)) {
+    background: $solid;
+
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+        background: $fill;
+        -webkit-backdrop-filter: $filter;
+        backdrop-filter: $filter;
+    }
+}
+
+@mixin lg-dark-chip {
+    color: #fff;
+    border: 0;
+    box-shadow: var(--lg-dark-rim), var(--lg-dark-shadow);
+
+    @include lg-blur(var(--lg-dark), var(--lg-dark-solid), var(--lg-blur-dark));
+}
+
+// ---------------------------------------------------------------------------
+// Wallpaper. Painted once behind everything; the body never scrolls.
+// ---------------------------------------------------------------------------
+html.cvat-lg body {
+    background: var(--lg-wallpaper);
+    background-color: var(--lg-base-1);
+    color: var(--lg-ink);
+}
+
+html.cvat-lg .ant-layout,
+html.cvat-lg .ant-layout-content,
+html.cvat-lg .cvat-annotation-layout-content,
+html.cvat-lg .cvat-standard-workspace,
+html.cvat-lg .cvat-canvas-container {
+    background: transparent;
+}
+
+// The panel grid gets an inline background from CVAT's "canvas background"
+// setting; under the glass theme the wallpaper shows through instead.
+html.cvat-lg .cvat-canvas-grid-root {
+    background: transparent !important;
+}
+
+// ---------------------------------------------------------------------------
+// Headers: clear strips on the wallpaper, buttons get a glass capsule on hover.
+// ---------------------------------------------------------------------------
+html.cvat-lg .cvat-header.ant-layout-header,
+html.cvat-lg .ant-layout-header.cvat-annotation-header {
+    background: rgba(255, 255, 255, 22%);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 55%);
+}
+
+html.cvat-lg .ant-btn.cvat-header-button,
+html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button {
+    border-radius: var(--lg-r-md);
+}
+
+html.cvat-lg .ant-btn.cvat-header-button:hover,
+html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button:hover {
+    background: var(--lg-hover);
+    box-shadow: var(--lg-card-rim);
+}
+
+// ---------------------------------------------------------------------------
+// Sidebars: floating glass cards with a gap to the wallpaper.
+// antd uses border-box, so padding on the Sider never changes its outer width.
+// ---------------------------------------------------------------------------
+html.cvat-lg .ant-layout-sider.cvat-canvas-controls-sidebar,
+html.cvat-lg .ant-layout-sider.cvat-objects-sidebar {
+    background: transparent;
+    border: 0;
+}
+
+html.cvat-lg .ant-layout-sider.cvat-canvas-controls-sidebar {
+    padding: var(--lg-gap) 0 var(--lg-gap) 4px;
+
+    > .ant-layout-sider-children {
+        @include lg-card(14px);
+    }
+}
+
+html.cvat-lg .ant-layout-sider.cvat-objects-sidebar {
+    padding: var(--lg-gap) var(--lg-gap) var(--lg-gap) 0;
+
+    > .ant-layout-sider-children {
+        @include lg-card;
+
+        position: relative;
+        overflow: hidden;
+    }
+
+    &.ant-layout-sider-collapsed {
+        padding: 0;
+
+        > .ant-layout-sider-children {
+            background: transparent;
+            box-shadow: none;
+            border-radius: 0;
+            overflow: visible;
+
+            > :not(.cvat-objects-sidebar-sider) {
+                display: none !important;
+            }
+        }
+    }
+}
+
+// Left tool bar: every tool is its own glass bubble. CVAT scales the icons to
+// 0.65 (0.75 on hover), so radii here are pre-scale.
+html.cvat-lg .cvat-canvas-controls-sidebar .anticon[class*='-control'] {
+    margin: 1px 0;
+    border-radius: 16px;
+    color: var(--lg-ink);
+    background: var(--lg-btn);
+    box-shadow: var(--lg-card-rim), var(--lg-btn-shadow);
+}
+
+html.cvat-lg .cvat-canvas-controls-sidebar .anticon[class*='-control']:hover:not(.cvat-disabled-canvas-control) {
+    background: var(--lg-btn-hover);
+}
+
+html.cvat-lg .cvat-canvas-controls-sidebar .anticon.cvat-active-canvas-control,
+html.cvat-lg .cvat-canvas-controls-sidebar .anticon.cvat-active-canvas-control:hover {
+    color: #fff;
+    background: linear-gradient(180deg, var(--lg-accent-hi) 0%, var(--lg-accent) 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 45%),
+        inset 0 0 0 1px rgba(255, 255, 255, 18%),
+        0 4px 16px var(--lg-accent-glow);
+}
+
+html.cvat-lg .cvat-canvas-controls-sidebar .anticon.cvat-disabled-canvas-control {
+    background: transparent;
+    box-shadow: none;
+}
+
+html.cvat-lg .cvat-canvas-controls-sidebar hr {
+    width: 60%;
+    border-top-color: var(--lg-line);
+}
+
+// Objects / Labels tabs as a full-width segmented control.
+html.cvat-lg .cvat-objects-sidebar > .ant-layout-sider-children > .cvat-objects-sidebar-tabs {
+    display: flex;
+    flex-direction: column;
+    padding-top: 0;
+    min-height: 0;
+
+    > .ant-tabs-content-holder {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+
+        > .ant-tabs-content {
+            flex: 1 1 auto;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .ant-tabs-tabpane {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .ant-tabs-tabpane-hidden {
+            display: none;
+        }
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-tabs > .ant-tabs-nav {
+    margin: 10px 52px 8px 10px;
+    flex: 0 0 auto;
+
+    &::before {
+        display: none;
+    }
+
+    .ant-tabs-nav-wrap {
+        width: 100%;
+        overflow: visible;
+    }
+
+    .ant-tabs-nav-list {
+        position: relative;
+        display: flex;
+        width: 100%;
+        gap: 2px;
+        padding: 3px;
+        border-radius: var(--lg-r-md);
+        background: var(--lg-track);
+        box-shadow: inset 0 0 0 1px var(--lg-line);
+    }
+
+    .ant-tabs-tab {
+        position: relative;
+        z-index: 1;
+        flex: 1 1 0;
+        justify-content: center;
+        margin: 0;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 9px;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    // CVAT uses card tabs: strip the cards, the active one becomes a pill.
+    .ant-tabs-tab,
+    .ant-tabs-tab.ant-tabs-tab-active {
+        background: transparent;
+        border: 0;
+    }
+
+    .ant-tabs-tab.ant-tabs-tab-active {
+        background: var(--lg-seg);
+        box-shadow: var(--lg-seg-shadow);
+    }
+
+    .ant-tabs-tab .ant-tabs-tab-btn {
+        color: var(--lg-ink-2);
+        transition: color 0.18s ease;
+    }
+
+    .ant-tabs-tab:hover .ant-tabs-tab-btn,
+    .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+        color: var(--lg-ink);
+        font-weight: 600;
+    }
+
+    .ant-tabs-ink-bar {
+        display: none;
+    }
+
+    &.lg-seg .ant-tabs-tab.ant-tabs-tab-active {
+        background: transparent;
+        box-shadow: none;
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-tabs.ant-tabs,
+html.cvat-lg .cvat-objects-sidebar-tabs.ant-tabs.ant-tabs-card {
+    background: transparent;
+}
+
+// The sliding droplet (segmented.ts). Springs between options.
+html.cvat-lg .lg-seg {
+    position: relative;
+}
+
+html.cvat-lg .lg-seg-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    z-index: 0;
+    border-radius: 9px;
+    pointer-events: none;
+    background: var(--lg-seg);
+    box-shadow: var(--lg-seg-shadow);
+    transition:
+        transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
+        width 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
+        opacity 0.2s ease;
+}
+
+// Radio button groups (Color by, Point color by, distance presets) as segmented controls.
+html.cvat-lg .cvat-objects-sidebar .ant-radio-group-outline {
+    display: flex;
+    width: 100%;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--lg-r-md);
+    background: var(--lg-track);
+    box-shadow: inset 0 0 0 1px var(--lg-line);
+
+    .ant-radio-button-wrapper {
+        position: relative;
+        z-index: 1;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+        height: 28px;
+        line-height: 28px;
+        padding: 0 4px;
+        font-size: 12px;
+        font-weight: 500;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: var(--lg-ink-2);
+
+        &::before {
+            display: none;
+        }
+
+        &:hover {
+            color: var(--lg-ink);
+        }
+    }
+
+    .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+        background: var(--lg-seg);
+        color: var(--lg-ink);
+        font-weight: 600;
+        box-shadow: var(--lg-seg-shadow);
+    }
+
+    // Once segmented.ts adds the sliding thumb, the thumb is the pill.
+    &.lg-seg .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+        background: transparent;
+        box-shadow: none;
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar .ant-collapse,
+html.cvat-lg .cvat-objects-sidebar .ant-collapse > .ant-collapse-item,
+html.cvat-lg .cvat-objects-sidebar .ant-collapse-content {
+    background: transparent;
+    border-color: var(--lg-line);
+}
+
+// Object cards keep CVAT's per-label colour; refine border, radius & elevation.
+html.cvat-lg .cvat-objects-sidebar-state-item {
+    border-radius: var(--lg-r-md);
+    border: 1px solid var(--lg-line);
+    padding: 8px 10px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 18%), 0 2px 6px rgba(15, 23, 42, 8%);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+// ---------------------------------------------------------------------------
+// View panels (3D view, Top/Side/Front, cam images) as glass cards.
+// ---------------------------------------------------------------------------
+html.cvat-lg .cvat-canvas-grid-item {
+    @include lg-card;
+}
+
+html.cvat-lg .cvat-canvas3d-perspective canvas,
+html.cvat-lg .cvat-canvas3d-orthographic-view canvas,
+html.cvat-lg .cvat-context-image-wrapper canvas {
+    border-radius: var(--lg-r-md);
+}
+
+html.cvat-lg .cvat-canvas3d-header,
+html.cvat-lg .cvat-context-image-header {
+    background: transparent;
+    font-weight: 600;
+    color: var(--lg-ink-2);
+}
+
+// Layout toolbar (fit / add / reload) floats over the canvas.
+html.cvat-lg .cvat-grid-layout-common-setups {
+    border-radius: 0 0 var(--lg-r-md) var(--lg-r-md);
+
+    @include lg-dark-chip;
+
+    .anticon {
+        color: #fff;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dark glass chips over the WebGL canvas (small → real blur stays cheap).
+// ---------------------------------------------------------------------------
+html.cvat-lg .ant-btn.cvat-canvas3d-perspective-directions-icon,
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn {
+    border-radius: 12px;
+
+    @include lg-dark-chip;
+}
+
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions-icons-color {
+    color: #fff;
+}
+
+html.cvat-lg .ant-btn.cvat-canvas3d-perspective-directions-icon:hover,
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 22%);
+}
+
+html.cvat-lg .cvat-vf-ego-panel {
+    border: 0;
+    border-radius: var(--lg-r-lg);
+
+    @include lg-dark-chip;
+
+    button {
+        border: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 18%);
+        color: #fff;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 30%);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Popups: light glass with real blur (small and short-lived).
+// ---------------------------------------------------------------------------
+html.cvat-lg .ant-dropdown .ant-dropdown-menu,
+html.cvat-lg .ant-dropdown-menu-submenu .ant-dropdown-menu,
+html.cvat-lg .ant-select-dropdown,
+html.cvat-lg .ant-picker-dropdown .ant-picker-panel-container,
+html.cvat-lg .ant-popover .ant-popover-inner,
+html.cvat-lg .ant-notification .ant-notification-notice,
+html.cvat-lg .ant-message .ant-message-notice-content {
+    border-radius: 14px;
+    box-shadow: var(--lg-card-rim), 0 0 0 0.5px rgba(30, 41, 70, 14%), 0 16px 40px rgba(30, 41, 70, 20%);
+
+    @include lg-blur(var(--lg-pop), var(--lg-pop-solid));
+}
+
+html.cvat-lg .ant-dropdown-menu-item,
+html.cvat-lg .ant-select-item {
+    border-radius: var(--lg-r-sm);
+}
+
+html.cvat-lg .ant-tooltip .ant-tooltip-inner {
+    border-radius: 10px;
+    box-shadow: var(--lg-dark-rim), 0 6px 18px rgba(0, 0, 0, 25%);
+
+    @include lg-blur(var(--lg-pop-dark), rgba(30, 32, 40, 94%), var(--lg-blur-dark));
+}
+
+html.cvat-lg .ant-popover-arrow,
+html.cvat-lg .ant-tooltip-arrow,
+html.cvat-lg .ant-dropdown-arrow {
+    display: none;
+}
+
+// ---------------------------------------------------------------------------
+// Sheets: modals and drawers (incl. Auto Label) cover the canvas → no blur.
+// ---------------------------------------------------------------------------
+html.cvat-lg .ant-modal .ant-modal-content {
+    border-radius: 22px;
+    background: var(--lg-sheet);
+    box-shadow: var(--lg-card-rim), 0 0 0 0.5px rgba(30, 41, 70, 14%), 0 30px 70px rgba(30, 41, 70, 25%);
+}
+
+html.cvat-lg .ant-modal .ant-modal-header,
+html.cvat-lg .ant-modal .ant-modal-footer,
+html.cvat-lg .ant-drawer .ant-drawer-header {
+    background: transparent;
+}
+
+html.cvat-lg .ant-drawer .ant-drawer-content {
+    background: var(--lg-sheet);
+    box-shadow: var(--lg-card-rim);
+}
+
+html.cvat-lg .ant-drawer-right > .ant-drawer-content-wrapper,
+html.cvat-lg .ant-drawer-right > .ant-drawer-content-wrapper .ant-drawer-content {
+    border-radius: 22px 0 0 22px;
+}
+
+html.cvat-lg .ant-modal-mask,
+html.cvat-lg .ant-drawer-mask {
+    background: rgba(20, 26, 40, 30%);
+}
+
+// ---------------------------------------------------------------------------
+// Controls.
+// ---------------------------------------------------------------------------
+html.cvat-lg .ant-btn {
+    border-radius: 10px;
+}
+
+html.cvat-lg .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):not(.ant-btn-background-ghost) {
+    background: linear-gradient(180deg, var(--lg-accent-hi) 0%, var(--lg-accent) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 40%), 0 2px 8px var(--lg-accent-glow);
+}
+
+html.cvat-lg .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):not(.ant-btn-background-ghost):hover {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--lg-accent-hi) 80%, #fff) 0%, var(--lg-accent-hi) 100%);
+}
+
+html.cvat-lg .ant-input,
+html.cvat-lg .ant-input-affix-wrapper,
+html.cvat-lg .ant-input-number,
+html.cvat-lg .ant-select:not(.ant-select-customize-input) .ant-select-selector,
+html.cvat-lg .ant-picker {
+    border-radius: 10px;
+    background: var(--lg-input);
+}
+
+html.cvat-lg .ant-card {
+    @include lg-card;
+
+    border: 0;
+}
+
+// Thin overlay-style scrollbars (global + right sidebar scrollable panels).
+html.cvat-lg .cvat-scrollbar::-webkit-scrollbar,
+html.cvat-lg .cvat-scrollbar::-webkit-scrollbar-track,
+html.cvat-lg .cvat-objects-sidebar-states-list::-webkit-scrollbar,
+html.cvat-lg .cvat-objects-sidebar-states-list::-webkit-scrollbar-track,
+html.cvat-lg .cvat-objects-sidebar-labels-list::-webkit-scrollbar,
+html.cvat-lg .cvat-objects-sidebar-labels-list::-webkit-scrollbar-track,
+html.cvat-lg .cvat-objects-sidebar-issues-list::-webkit-scrollbar,
+html.cvat-lg .cvat-objects-sidebar-issues-list::-webkit-scrollbar-track,
+html.cvat-lg .cvat-objects-appearance-collapse .ant-collapse-content::-webkit-scrollbar,
+html.cvat-lg .cvat-objects-appearance-collapse .ant-collapse-content::-webkit-scrollbar-track {
+    width: 10px;
+    background-color: transparent;
+}
+
+html.cvat-lg .cvat-scrollbar::-webkit-scrollbar-thumb,
+html.cvat-lg .cvat-objects-sidebar-states-list::-webkit-scrollbar-thumb,
+html.cvat-lg .cvat-objects-sidebar-labels-list::-webkit-scrollbar-thumb,
+html.cvat-lg .cvat-objects-sidebar-issues-list::-webkit-scrollbar-thumb,
+html.cvat-lg .cvat-objects-appearance-collapse .ant-collapse-content::-webkit-scrollbar-thumb {
+    background-color: rgba(30, 41, 70, 22%);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+}
+
+html.cvat-lg[data-lg-mode='dark'] {
+    .cvat-scrollbar::-webkit-scrollbar-thumb,
+    .cvat-objects-sidebar-states-list::-webkit-scrollbar-thumb,
+    .cvat-objects-sidebar-labels-list::-webkit-scrollbar-thumb,
+    .cvat-objects-sidebar-issues-list::-webkit-scrollbar-thumb,
+    .cvat-objects-appearance-collapse .ant-collapse-content::-webkit-scrollbar-thumb {
+        background-color: rgba(225, 230, 255, 22%);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Droplet hover (driven by pointer-fx.ts).
+// The element leans towards the pointer, swells and stretches like a drop of
+// water, a specular light follows the pointer, and a press squashes it before it
+// springs back. Only `translate`, `scale` and `opacity` animate, so the browser
+// composites everything on the GPU; nothing triggers layout.
+// `translate` / `scale` are separate properties, so CVAT's own `transform`
+// (e.g. the active tool's scale(0.75)) still applies on top.
+// ---------------------------------------------------------------------------
+$lg-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+@media (prefers-reduced-motion: no-preference) {
+    html.cvat-lg .lg-fx {
+        position: relative;
+        isolation: isolate;
+        translate: var(--lg-tx, 0) var(--lg-ty, 0);
+        scale: var(--lg-sx, 1) var(--lg-sy, 1);
+        transition:
+            translate 0.5s $lg-spring,
+            scale 0.5s $lg-spring,
+            transform 0.5s $lg-spring,
+            background-color 0.2s ease,
+            color 0.2s ease;
+
+        // Specular light under the content, following the pointer.
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            border-radius: inherit;
+            pointer-events: none;
+            background: radial-gradient(
+                circle at var(--lg-x, 50%) var(--lg-y, 30%),
+                var(--lg-spec-1) 0%,
+                var(--lg-spec-2) 32%,
+                rgba(255, 255, 255, 0%) 68%
+            );
+            box-shadow: var(--lg-card-rim);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+    }
+
+    html.cvat-lg .lg-fx-hover::after {
+        opacity: 1;
+    }
+
+    // Press: quick squash, then the spring above brings it back on release.
+    html.cvat-lg .lg-fx:active {
+        scale: 0.93 0.93;
+        transition-duration: 0.12s, 0.12s, 0.12s, 0.2s, 0.2s;
+    }
+
+    html.cvat-lg .lg-fx:active::after {
+        opacity: 1;
+        background: radial-gradient(
+            circle at var(--lg-x, 50%) var(--lg-y, 50%),
+            rgba(255, 255, 255, 100%) 0%,
+            rgba(255, 255, 255, 45%) 45%,
+            rgba(255, 255, 255, 10%) 80%
+        );
+    }
+
+    // Dark chips over the canvas: a softer, cooler light.
+    html.cvat-lg .ant-btn.cvat-canvas3d-perspective-directions-icon.lg-fx::after,
+    html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn.lg-fx::after,
+    html.cvat-lg .cvat-grid-layout-common-setups .lg-fx::after,
+    html.cvat-lg .cvat-vf-ego-panel button.lg-fx::after {
+        background: radial-gradient(
+            circle at var(--lg-x, 50%) var(--lg-y, 30%),
+            rgba(220, 235, 255, 55%) 0%,
+            rgba(220, 235, 255, 15%) 40%,
+            rgba(220, 235, 255, 0%) 70%
+        );
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 45%), inset 0 0 0 1px rgba(255, 255, 255, 22%);
+    }
+
+    // Tabs keep their own stacking order above the sliding droplet.
+    html.cvat-lg .cvat-objects-sidebar-tabs .ant-tabs-tab.lg-fx {
+        z-index: 1;
+    }
+
+    // A newly chosen segment pops like a drop landing.
+    html.cvat-lg .cvat-objects-sidebar .ant-radio-button-wrapper-checked {
+        animation: lg-drop 0.5s $lg-spring;
+    }
+}
+
+@keyframes lg-drop {
+    0% {
+        scale: 0.9 0.86;
+    }
+
+    55% {
+        scale: 1.04 1.06;
+    }
+
+    100% {
+        scale: 1 1;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// antd's own primary colour (sliders, checkboxes, switches, links, focus rings,
+// selected items) follows the tone too. antd 5 wraps its selectors in :where(),
+// so these win without !important.
+// ---------------------------------------------------------------------------
+html.cvat-lg {
+    a,
+    .ant-btn-link:not(.cvat-header-button):not(.cvat-annotation-header-button),
+    .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+    .ant-tabs .ant-tabs-tab:hover,
+    .ant-radio-button-wrapper:hover,
+    .ant-dropdown-menu-item-selected,
+    .ant-menu-item-selected,
+    .cvat-annotation-header-autolabel-button,
+    .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button.cvat-button-active {
+        color: var(--lg-accent-text);
+    }
+
+    .ant-slider .ant-slider-track,
+    .ant-slider:hover .ant-slider-track,
+    .ant-checkbox-checked .ant-checkbox-inner,
+    .ant-checkbox-indeterminate .ant-checkbox-inner::after,
+    .ant-switch.ant-switch-checked,
+    .ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled),
+    .ant-radio-wrapper .ant-radio-checked .ant-radio-inner,
+    .ant-spin .ant-spin-dot-item,
+    .ant-progress .ant-progress-bg,
+    .ant-pagination .ant-pagination-item-active {
+        background-color: var(--lg-accent);
+        border-color: var(--lg-accent);
+    }
+
+    .ant-pagination .ant-pagination-item-active a {
+        color: #fff;
+    }
+
+    .ant-slider .ant-slider-handle::after,
+    .ant-slider:hover .ant-slider-handle::after,
+    .ant-slider .ant-slider-handle:hover::after,
+    .ant-slider .ant-slider-handle:focus::after {
+        box-shadow: 0 0 0 2px var(--lg-accent), 0 2px 6px var(--lg-accent-glow);
+    }
+
+    .ant-slider .ant-slider-dot-active {
+        border-color: var(--lg-accent);
+    }
+
+    .ant-checkbox-wrapper:hover .ant-checkbox-inner,
+    .ant-checkbox:hover .ant-checkbox-inner,
+    .ant-radio-wrapper:hover .ant-radio-inner,
+    .ant-input:hover,
+    .ant-input-affix-wrapper:hover,
+    .ant-input-number:hover,
+    .ant-select:not(.ant-select-disabled):hover .ant-select-selector {
+        border-color: var(--lg-accent-hi);
+    }
+
+    .ant-input:focus,
+    .ant-input-focused,
+    .ant-input-affix-wrapper-focused,
+    .ant-input-affix-wrapper:focus-within,
+    .ant-input-number-focused,
+    .ant-select-focused:not(.ant-select-disabled) .ant-select-selector,
+    .ant-picker-focused {
+        border-color: var(--lg-accent);
+        box-shadow: 0 0 0 3px var(--lg-accent-soft);
+    }
+
+    .ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+        background-color: var(--lg-accent-soft);
+    }
+
+    .ant-btn-default:not(:disabled):hover,
+    .ant-btn-dashed:not(:disabled):hover {
+        color: var(--lg-accent);
+        border-color: var(--lg-accent-hi);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ambient background: soft colour blobs drifting slowly behind the glass
+// (elements created by ambient.ts). Only `transform` animates, on four
+// GPU layers, so each frame is a cheap composite with no paint or layout.
+// Cards over it are translucent without blur, so nothing re-blurs per frame.
+// ---------------------------------------------------------------------------
+html.cvat-lg .lg-ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+
+    > i {
+        position: absolute;
+        width: 62vmax;
+        height: 62vmax;
+        border-radius: 50%;
+        will-change: transform;
+    }
+
+    > i:nth-child(1) {
+        left: -18vmax;
+        top: -22vmax;
+        background: radial-gradient(closest-side, var(--lg-blob-1), transparent);
+        animation: lg-drift-1 34s ease-in-out infinite alternate;
+    }
+
+    > i:nth-child(2) {
+        right: -20vmax;
+        top: -16vmax;
+        background: radial-gradient(closest-side, var(--lg-blob-2), transparent);
+        animation: lg-drift-2 41s ease-in-out infinite alternate;
+    }
+
+    > i:nth-child(3) {
+        right: -14vmax;
+        bottom: -26vmax;
+        background: radial-gradient(closest-side, var(--lg-blob-3), transparent);
+        animation: lg-drift-3 47s ease-in-out infinite alternate;
+    }
+
+    > i:nth-child(4) {
+        left: -16vmax;
+        bottom: -24vmax;
+        background: radial-gradient(closest-side, var(--lg-blob-4), transparent);
+        animation: lg-drift-4 53s ease-in-out infinite alternate;
+    }
+}
+
+// ?bg=static, reduced motion: keep the colours, stop the drift.
+html.cvat-lg[data-lg-bg='static'] .lg-ambient > i {
+    animation: none;
+    will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.cvat-lg .lg-ambient > i {
+        animation: none;
+        will-change: auto;
+    }
+}
+
+@keyframes lg-drift-1 {
+    0% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(22vmax, 14vmax) scale(1.15); }
+    100% { transform: translate(8vmax, 30vmax) scale(0.95); }
+}
+
+@keyframes lg-drift-2 {
+    0% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-26vmax, 18vmax) scale(0.9); }
+    100% { transform: translate(-12vmax, 34vmax) scale(1.12); }
+}
+
+@keyframes lg-drift-3 {
+    0% { transform: translate(0, 0) scale(1.05); }
+    50% { transform: translate(-24vmax, -16vmax) scale(0.92); }
+    100% { transform: translate(-36vmax, -4vmax) scale(1.1); }
+}
+
+@keyframes lg-drift-4 {
+    0% { transform: translate(0, 0) scale(0.95); }
+    50% { transform: translate(20vmax, -20vmax) scale(1.12); }
+    100% { transform: translate(34vmax, -6vmax) scale(1); }
+}
+
+// ---------------------------------------------------------------------------
+// CVAT's own flat grey backgrounds inside the glass cards → transparent.
+// ---------------------------------------------------------------------------
+html.cvat-lg {
+    .cvat-objects-sidebar-states-list,
+    .cvat-objects-sidebar-labels-list,
+    .cvat-objects-sidebar-issues-list,
+    .cvat-objects-sidebar .ant-collapse-header,
+    .cvat-objects-sidebar .ant-collapse-content-box,
+    .cvat-popover-content,
+    .cvat-tools-control-popover-content,
+    .cvat-opencv-control-popover-content,
+    .cvat-context-image-gallery {
+        background: transparent;
+    }
+
+    .cvat-objects-sidebar-sider {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 5;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 10px;
+        background: var(--lg-btn);
+        box-shadow: var(--lg-card-rim), var(--lg-btn-shadow);
+        color: var(--lg-ink);
+        cursor: pointer;
+        transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+
+        &:hover {
+            background: var(--lg-btn-hover);
+            box-shadow: var(--lg-card-rim), var(--lg-btn-shadow);
+        }
+
+        &:active {
+            transform: scale(0.94);
+        }
+    }
+
+    .ant-layout-sider.cvat-objects-sidebar.ant-layout-sider-collapsed .cvat-objects-sidebar-sider {
+        position: absolute;
+        top: var(--lg-gap);
+        right: 0;
+        z-index: 20;
+        width: 34px;
+        height: 34px;
+        border-radius: var(--lg-r-md) 0 0 var(--lg-r-md);
+        box-shadow: var(--lg-card-rim), var(--lg-card-shadow);
+
+        @include lg-blur(var(--lg-pop), var(--lg-pop-solid));
+
+        &:hover {
+            background: var(--lg-pop-solid);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dark mode fixes for colours CVAT hard-codes for a light UI.
+// ---------------------------------------------------------------------------
+html.cvat-lg[data-lg-mode='dark'] {
+    body {
+        color: var(--lg-ink);
+    }
+
+    // Text and icons that CVAT paints near-black.
+    .ant-btn.ant-btn-link.cvat-header-button,
+    .ant-btn.ant-btn-link.cvat-header-button:hover,
+    .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button,
+    .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button:hover,
+    .cvat-annotation-header-player-group span[role='img'],
+    .cvat-player-search-frame-name-icon,
+    .cvat-object-sidebar-icon,
+    .cvat-objects-sidebar span[role='img'],
+    .cvat-objects-sidebar-z-layer-drag-handle,
+    .cvat-objects-sidebar-tabs div[role='tab'],
+    .ant-dropdown-menu.cvat-object-item-menu button:not(:disabled),
+    .cvat-canvas-grid-item span[role='img'],
+    .cvat-logo-icon,
+    .cvat-header-menu-user-dropdown,
+    .cvat-header-dropdown-icon {
+        color: var(--lg-ink);
+    }
+
+    .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button.cvat-button-active {
+        color: var(--lg-accent-text);
+    }
+
+    // SVG icons with hard-coded black fills / strokes follow the text colour.
+    .cvat-header,
+    .cvat-annotation-header,
+    .cvat-canvas-controls-sidebar,
+    .cvat-objects-sidebar,
+    .cvat-canvas-grid-item,
+    .ant-popover,
+    .ant-dropdown {
+        svg {
+            fill: currentColor;
+        }
+
+        svg [fill='#000'],
+        svg [fill='#000000'],
+        svg [fill='black'],
+        svg [fill='#4A4A4A'],
+        svg [fill='#4a4a4a'],
+        svg [fill='#242424'],
+        svg [fill='#303030'] {
+            fill: currentColor;
+        }
+
+        svg [stroke='#000'],
+        svg [stroke='#000000'],
+        svg [stroke='black'],
+        svg [stroke='#4A4A4A'],
+        svg [stroke='#4a4a4a'],
+        svg [stroke='#242424'],
+        svg [stroke='#303030'] {
+            stroke: currentColor;
+        }
+    }
+
+    // Object cards: tint with the label colour instead of a bright pastel block.
+    .cvat-objects-sidebar .cvat-objects-sidebar-state-item {
+        background-color: rgba(var(--state-item-background), 0.24);
+        border-color: rgba(255, 255, 255, 8%);
+        color: var(--lg-ink);
+    }
+
+    // Popups and sheets created by antd's static helpers (notification, confirm)
+    // sit outside the themed tree: make their text light on the dark glass.
+    .ant-modal-content,
+    .ant-modal-title,
+    .ant-modal-confirm-title,
+    .ant-modal-confirm-content,
+    .ant-modal-close,
+    .ant-notification-notice-message,
+    .ant-notification-notice-description,
+    .ant-notification-notice-close,
+    .ant-message-notice-content,
+    .ant-popover-title,
+    .ant-popover-inner-content,
+    .ant-dropdown-menu-item,
+    .ant-dropdown-menu-submenu-title,
+    .ant-select-item,
+    .ant-drawer-title,
+    .ant-drawer-close {
+        color: var(--lg-ink);
+    }
+
+    .ant-modal-confirm-body > .anticon {
+        color: var(--lg-accent-text);
+    }
+
+    hr {
+        border-top-color: var(--lg-line);
+    }
+
+    // Nebula: same blobs, dimmer, so the stars stay the focus.
+    .lg-ambient > i {
+        opacity: 0.5;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Starfield and shooting stars (dark mode, ambient.ts).
+// ---------------------------------------------------------------------------
+html.cvat-lg .lg-ambient {
+    .lg-stars {
+        position: absolute;
+        left: -24px;
+        top: -24px;
+        will-change: transform, opacity;
+    }
+
+    .lg-stars-far {
+        opacity: 0.75;
+        animation: lg-sway-far 90s ease-in-out infinite alternate;
+    }
+
+    .lg-stars-near {
+        animation:
+            lg-sway-near 70s ease-in-out infinite alternate,
+            lg-twinkle 5.5s ease-in-out infinite alternate;
+    }
+
+    .lg-meteor {
+        position: absolute;
+        width: 180px;
+        height: 1.5px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0%) 0%, rgba(210, 220, 255, 55%) 70%, #fff 100%);
+        box-shadow: 0 0 6px rgba(200, 215, 255, 60%);
+        opacity: 0;
+        rotate: 32deg;
+        will-change: transform, opacity;
+        animation: lg-meteor 13s linear infinite;
+    }
+
+    .lg-meteor:nth-of-type(2) {
+        animation-duration: 19s;
+        animation-delay: 7s;
+    }
+}
+
+html.cvat-lg[data-lg-bg='static'] .lg-ambient {
+    .lg-stars,
+    .lg-meteor {
+        animation: none;
+        will-change: auto;
+    }
+
+    .lg-meteor {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.cvat-lg .lg-ambient {
+        .lg-stars {
+            animation: none;
+            will-change: auto;
+        }
+
+        .lg-meteor {
+            display: none;
+        }
+    }
+}
+
+@keyframes lg-sway-far {
+    0% { transform: translate(-10px, -6px); }
+    100% { transform: translate(10px, 6px); }
+}
+
+@keyframes lg-sway-near {
+    0% { transform: translate(14px, 8px); }
+    100% { transform: translate(-14px, -8px); }
+}
+
+@keyframes lg-twinkle {
+    0% { opacity: 0.55; }
+    100% { opacity: 1; }
+}
+
+// Most of the cycle is invisible; the streak lasts about a second.
+@keyframes lg-meteor {
+    0%, 90% {
+        opacity: 0;
+        transform: translateX(0);
+    }
+
+    92% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translateX(520px);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Right sidebar (Objects / Labels / Issues + Appearance): unified Liquid Glass
+// polish that out-ranks CVAT's own specific light-mode sidebar selectors.
+// ---------------------------------------------------------------------------
+html.cvat-lg .cvat-objects-sidebar-tabs.ant-tabs.ant-tabs-card .ant-tabs-nav .ant-tabs-tab {
+    background: transparent;
+    border: 0;
+    padding: 0 12px;
+    height: 28px;
+    line-height: 28px;
+    border-radius: 9px;
+}
+
+html.cvat-lg .cvat-objects-sidebar-tabs.ant-tabs.ant-tabs-card .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active {
+    background: var(--lg-seg);
+    border-radius: 9px;
+    box-shadow: var(--lg-seg-shadow);
+}
+
+html.cvat-lg .cvat-objects-sidebar-tabs.ant-tabs.ant-tabs-card .ant-tabs-nav .lg-seg .ant-tabs-tab.ant-tabs-tab-active {
+    background: transparent;
+    box-shadow: none;
+}
+
+// Headers (Objects / Labels / Issues) + Sort selector + bulk action pill bar.
+html.cvat-lg .cvat-objects-sidebar-states-header,
+html.cvat-lg .cvat-objects-sidebar-labels-list-header,
+html.cvat-lg .cvat-objects-sidebar-issues-list-header {
+    flex: 0 0 auto;
+    padding: 6px 10px 10px;
+    background: transparent;
+    border-bottom: 1px solid var(--lg-line);
+    box-shadow: none;
+    color: var(--lg-ink);
+
+    .ant-typography {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--lg-ink-2);
+        letter-spacing: 0.01em;
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-states-header {
+    > div > div:nth-child(1) {
+        gap: 8px;
+
+        .cvat-objects-sidebar-ordering-selector {
+            margin-left: auto;
+            width: 146px;
+
+            .ant-select-selector {
+                height: 28px;
+                border-color: var(--lg-line);
+                border-radius: 9px;
+                background: var(--lg-input);
+                color: var(--lg-ink);
+                font-size: 12px;
+            }
+        }
+    }
+
+    > div > div:nth-child(2) {
+        margin-top: 8px;
+        padding: 3px 4px;
+        border: 1px solid var(--lg-line);
+        border-radius: 10px;
+        background: var(--lg-track);
+
+        span[role='img'] {
+            width: 28px;
+            height: 26px;
+            border-radius: 7px;
+            color: var(--lg-ink-2);
+            transition: background-color 0.16s ease, color 0.16s ease;
+
+            &:hover {
+                opacity: 1;
+                color: var(--lg-ink);
+                background: var(--lg-hover);
+            }
+        }
+    }
+
+    .cvat-objects-sidebar-show-ground-truth-active {
+        color: var(--lg-accent-text);
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-issues-list-header .cvat-objects-sidebar-issues-toolbar {
+    margin-top: 8px;
+    padding: 3px 4px;
+    border: 1px solid var(--lg-line);
+    border-radius: 10px;
+    background: var(--lg-track);
+
+    > div > span[role='img'] {
+        width: 28px;
+        height: 26px;
+        border-radius: 7px;
+        color: var(--lg-ink-2);
+
+        &:hover {
+            opacity: 1;
+            color: var(--lg-ink);
+            background: var(--lg-hover);
+        }
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-issues-list-header {
+    .cvat-issues-sidebar-hidden-issues,
+    .cvat-issues-sidebar-hidden-resolved-status,
+    .cvat-objects-sidebar-show-ground-truth-active {
+        color: var(--lg-accent-text);
+    }
+}
+
+// Scrollable lists inside Objects / Labels / Issues tabs fill remaining space cleanly.
+html.cvat-lg .cvat-objects-sidebar-states-list,
+html.cvat-lg .cvat-objects-sidebar-issues-list {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    padding: 8px 8px 10px;
+}
+
+html.cvat-lg .cvat-objects-sidebar-labels-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    padding-bottom: 10px;
+}
+
+// Object cards: cohesive glass tint, crisp controls, unified accent states.
+html.cvat-lg .cvat-objects-sidebar-states-list .cvat-objects-sidebar-state-item {
+    background-color: rgba(var(--state-item-background), 0.34);
+
+    &:hover {
+        border-color: var(--lg-accent-ring);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 22%), 0 4px 14px rgba(15, 23, 42, 12%);
+    }
+
+    &.cvat-objects-sidebar-state-active-item {
+        border: 1px solid var(--lg-accent-hi);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 28%),
+            0 0 0 1px var(--lg-accent-ring),
+            0 6px 18px rgba(15, 23, 42, 16%);
+    }
+
+    > div:nth-child(1) {
+        row-gap: 2px;
+
+        > div:nth-child(1) {
+            line-height: 15px;
+
+            > span:first-child {
+                min-width: 24px;
+                height: 20px;
+                line-height: 20px;
+                padding: 0 6px;
+                border-radius: 6px;
+                font-size: 11px;
+                font-variant-numeric: tabular-nums;
+                background: rgba(255, 255, 255, 68%);
+                color: var(--lg-ink);
+            }
+
+            .cvat-objects-sidebar-state-item-object-type-text {
+                font-size: 10px;
+                letter-spacing: 0.03em;
+                color: var(--lg-ink-2);
+            }
+        }
+
+        > div:nth-child(2) > .ant-select {
+            .ant-select-selector {
+                height: 26px;
+                border-color: var(--lg-line);
+                border-radius: 8px;
+                background: var(--lg-input);
+                color: var(--lg-ink);
+                font-size: 12px;
+            }
+        }
+
+        > div:nth-child(3) {
+            display: flex;
+            justify-content: flex-end;
+
+            > span {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 24px;
+                height: 24px;
+                border-radius: 7px;
+                font-size: 17px;
+                color: var(--lg-ink-2);
+                cursor: pointer;
+                transition: background-color 0.16s ease, color 0.16s ease;
+
+                &:hover {
+                    color: var(--lg-ink);
+                    background: var(--lg-hover);
+                }
+            }
+        }
+    }
+
+    > div:nth-child(2) {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px solid var(--lg-line);
+
+        span[role='img'] {
+            width: 26px;
+            height: 24px;
+            border-radius: 7px;
+            color: var(--lg-ink-2);
+            transition: background-color 0.16s ease, color 0.16s ease;
+
+            &:hover {
+                opacity: 1;
+                color: var(--lg-ink);
+                background: var(--lg-hover);
+            }
+        }
+
+        .cvat-object-item-button-outside-enabled,
+        .cvat-object-item-button-lock-enabled,
+        .cvat-object-item-button-occluded-enabled,
+        .cvat-object-item-button-pinned-enabled,
+        .cvat-object-item-button-hidden-enabled,
+        .cvat-object-item-button-keyframe-enabled {
+            color: var(--lg-accent-text);
+            background: var(--lg-accent-soft);
+        }
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-state-item-collapse,
+html.cvat-lg .cvat-objects-sidebar-state-item-elements-collapse {
+    > .ant-collapse-item > .ant-collapse-header {
+        align-items: center;
+        padding: 6px 2px 2px;
+        color: var(--lg-ink-2);
+
+        .ant-collapse-arrow {
+            top: auto;
+            color: var(--lg-ink-2);
+        }
+
+        .ant-typography {
+            color: var(--lg-ink-2);
+            letter-spacing: 0.04em;
+            font-weight: 600;
+        }
+    }
+
+    > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box {
+        padding: 6px 0 2px;
+    }
+}
+
+// 3D Cuboid L / W / H inputs inside Details: clean 3-column grid.
+html.cvat-lg .cvat-objects-sidebar-size-params {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+
+    > .ant-col {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: none;
+    }
+
+    .ant-typography {
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--lg-ink-2);
+        flex: 0 0 auto;
+    }
+
+    .ant-input-number {
+        flex: 1 1 auto;
+        width: 100%;
+        min-width: 0;
+        margin-left: 0;
+        border-radius: 7px;
+        border-color: var(--lg-line);
+        background: var(--lg-input);
+    }
+
+    .ant-input-number-input {
+        padding: 2px 6px;
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+// Label cards & Issue/Conflict cards.
+html.cvat-lg .cvat-objects-sidebar-label-item {
+    min-height: 40px;
+    margin: 6px 8px 0;
+    padding: 6px 8px;
+    border: 1px solid var(--lg-line);
+    border-radius: var(--lg-r-md);
+    background: var(--lg-input);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 16%);
+    align-items: center;
+    transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+
+    &:hover {
+        background: var(--lg-hover);
+        border-color: var(--lg-accent-ring);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 24%), 0 4px 12px rgba(15, 23, 42, 10%);
+    }
+
+    .cvat-label-item-color {
+        width: 6px;
+        height: 22px;
+        margin-top: 0;
+        border-radius: 999px;
+    }
+
+    span[role='img'] {
+        border-radius: 7px;
+        color: var(--lg-ink-2);
+
+        &:hover {
+            opacity: 1;
+            color: var(--lg-ink);
+            background: var(--lg-hover);
+        }
+    }
+
+    .cvat-label-item-button-lock-enabled,
+    .cvat-label-item-button-hidden-enabled {
+        color: var(--lg-accent-text);
+        background: var(--lg-accent-soft);
+    }
+}
+
+html.cvat-lg .cvat-objects-sidebar-z-layers-title {
+    background: var(--lg-track);
+    border-color: var(--lg-line);
+    color: var(--lg-ink);
+}
+
+html.cvat-lg .cvat-objects-sidebar-z-layer {
+    border-color: var(--lg-line);
+    border-radius: var(--lg-r-md);
+    overflow: hidden;
+}
+
+html.cvat-lg .cvat-objects-sidebar-z-layer-mark {
+    background: var(--lg-track);
+    border-bottom-color: var(--lg-line);
+}
+
+// Appearance collapse panel: comfortable header, scrollable body, crisp 3D controls.
+html.cvat-lg .cvat-objects-appearance-collapse.ant-collapse {
+    flex: 0 0 auto;
+    background: transparent;
+    border: 0;
+
+    > .ant-collapse-item > .ant-collapse-header {
+        display: flex;
+        align-items: center;
+        height: auto;
+        min-height: 36px;
+        padding: 8px 12px;
+        background: var(--lg-track);
+        border-top: 1px solid var(--lg-line);
+        color: var(--lg-ink);
+        transition: background-color 0.16s ease;
+
+        &:hover {
+            background: var(--lg-hover);
+        }
+
+        .ant-collapse-expand-icon {
+            display: inline-flex;
+            align-items: center;
+            height: auto;
+            padding-inline-end: 8px;
+        }
+
+        .ant-collapse-arrow {
+            position: static;
+            top: auto;
+            color: var(--lg-ink-2);
+        }
+
+        .cvat-objects-appearance-collapse-header {
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            color: var(--lg-ink);
+        }
+    }
+
+    > .ant-collapse-item > .ant-collapse-content {
+        max-height: 46vh;
+        overflow-y: auto;
+        padding-bottom: 0;
+        background: transparent;
+        border-top: 1px solid var(--lg-line);
+
+        > .ant-collapse-content-box {
+            padding: 10px 12px 12px;
+        }
+    }
+}
+
+html.cvat-lg .cvat-objects-appearance-content {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    > .ant-typography {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--lg-ink-2);
+        margin-top: 4px;
+    }
+
+    > .ant-typography:first-of-type {
+        margin-top: 0;
+    }
+
+    .ant-slider {
+        margin: 5px 4px 8px;
+    }
+
+    // Override CVAT's fixed width: 33% so all segmented controls share equal flex columns.
+    > div:not(.cvat-appearance-cuboid-orientation-checkboxes):not(.cvat-appearance-point-cloud-settings) {
+        width: 100%;
+        margin: 4px 0 6px;
+
+        > label {
+            flex: 1 1 0;
+            width: auto;
+            min-width: 0;
+            text-align: center;
+        }
+    }
+
+    .ant-checkbox-wrapper {
+        margin-left: 0;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--lg-ink);
+        align-items: center;
+    }
+
+    .cvat-appearance-outlinded-borders-checkbox {
+        display: inline-flex;
+        align-items: center;
+        margin-bottom: 4px;
+
+        .cvat-appearance-outlined-borders-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            padding: 0;
+            margin-left: 4px;
+            border-radius: 7px;
+            color: var(--lg-ink-2);
+
+            &:hover {
+                color: var(--lg-ink);
+                background: var(--lg-hover);
+            }
+        }
+    }
+
+    .cvat-appearance-cuboid-orientation-checkboxes {
+        gap: 6px;
+        margin-top: 4px;
+        padding-top: 8px;
+        border-top: 1px solid var(--lg-line);
+
+        .cvat-appearance-range-rings-row {
+            gap: 6px;
+
+            .cvat-appearance-range-rings-edit-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 24px;
+                height: 24px;
+                padding: 0;
+                border-radius: 7px;
+                color: var(--lg-ink-2);
+
+                &:hover {
+                    color: var(--lg-ink);
+                    background: var(--lg-hover);
+                }
+            }
+        }
+    }
+
+    .cvat-appearance-point-cloud-settings {
+        gap: 2px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--lg-line);
+
+        > .ant-typography {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--lg-ink-2);
+            margin-bottom: 4px;
+        }
+
+        .cvat-appearance-point-color-radio-group,
+        .cvat-appearance-point-distance-presets {
+            margin: 2px 0 8px;
+
+            > label {
+                flex: 1 1 0;
+                width: auto;
+                min-width: 0;
+                padding: 0 3px;
+                font-size: 11.5px;
+            }
+        }
+
+        .cvat-appearance-point-range-header {
+            margin-top: 2px;
+
+            > :first-child {
+                font-size: 12px;
+                font-weight: 500;
+                color: var(--lg-ink-2);
+            }
+
+            > :last-child {
+                font-size: 11px;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                color: var(--lg-ink);
+                background: var(--lg-track);
+                border: 1px solid var(--lg-line);
+                border-radius: 999px;
+                padding: 1px 8px;
+                line-height: 16px;
+            }
+        }
+
+        .cvat-appearance-point-reset-btn {
+            align-self: stretch;
+            width: 100%;
+            height: 28px;
+            margin-top: 6px;
+            padding: 0 10px;
+            border-radius: 9px;
+            font-size: 12px;
+            font-weight: 500;
+            background: var(--lg-track);
+            border: 1px solid var(--lg-line);
+            color: var(--lg-ink-2);
+            transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+
+            &:hover {
+                background: var(--lg-hover);
+                border-color: var(--lg-accent-ring);
+                color: var(--lg-ink);
+            }
+        }
+    }
+}
+
+// Grid panel handles (drag / fullscreen / close): small glass dots.
+html.cvat-lg .cvat-canvas-grid-item {
+    .cvat-grid-item-drag-handler,
+    .cvat-grid-item-fullscreen-handler,
+    .cvat-grid-item-close-button {
+        border-radius: 999px;
+        padding: 3px;
+        background: var(--lg-btn);
+        box-shadow: var(--lg-card-rim);
+        color: var(--lg-ink);
+    }
+}
+
+html.cvat-lg[data-lg-mode='dark'] {
+    .cvat-objects-sidebar-states-list .cvat-objects-sidebar-state-item {
+        background-color: rgba(var(--state-item-background), 0.22);
+        border-color: rgba(255, 255, 255, 9%);
+        color: var(--lg-ink);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 10%), 0 4px 12px rgba(0, 0, 0, 26%);
+
+        &:hover {
+            border-color: var(--lg-accent-ring);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 14%), 0 6px 16px rgba(0, 0, 0, 34%);
+        }
+
+        &.cvat-objects-sidebar-state-active-item {
+            border-color: var(--lg-accent-hi);
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 18%),
+                0 0 0 1px var(--lg-accent-ring),
+                0 8px 22px rgba(0, 0, 0, 42%);
+        }
+
+        > div:nth-child(1) > div:nth-child(1) > span:first-child {
+            background: rgba(255, 255, 255, 14%);
+            color: var(--lg-ink);
+        }
+    }
+
+    .cvat-objects-sidebar-label-item,
+    .cvat-objects-sidebar-issue-item,
+    .cvat-objects-sidebar-conflict-item {
+        background: rgba(255, 255, 255, 5%);
+        border-color: rgba(255, 255, 255, 9%);
+        color: var(--lg-ink);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 8%);
+
+        &:hover {
+            background: rgba(255, 255, 255, 10%);
+            border-color: var(--lg-accent-ring);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 12%), 0 6px 16px rgba(0, 0, 0, 30%);
+        }
+    }
+
+    .cvat-objects-sidebar-issue-resolved {
+        background: rgba(255, 255, 255, 3%);
+        opacity: 0.72;
+    }
+
+    .cvat-objects-sidebar-state-item-elements {
+        background-color: rgba(var(--state-item-background), 0.14);
+        border-color: rgba(255, 255, 255, 9%);
+    }
+
+    .ant-slider .ant-slider-rail {
+        background-color: rgba(255, 255, 255, 16%);
+    }
+
+    .ant-tabs-tab .ant-tabs-tab-btn,
+    .ant-collapse-header,
+    .ant-checkbox-wrapper,
+    .ant-radio-button-wrapper,
+    .cvat-objects-sidebar .ant-typography:not([class*='ant-typography-']),
+    .ant-form-item-label > label {
+        color: var(--lg-ink);
+    }
+
+    // Keep crisp active vs inactive hierarchy inside right sidebar segmented controls and icons.
+    .cvat-objects-sidebar-tabs .ant-tabs-tab:not(.ant-tabs-tab-active) .ant-tabs-tab-btn,
+    .cvat-objects-sidebar .ant-radio-group-outline .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-checked) {
+        color: var(--lg-ink-2);
+    }
+
+    .cvat-objects-sidebar-tabs .ant-tabs-tab:hover .ant-tabs-tab-btn,
+    .cvat-objects-sidebar-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+    .cvat-objects-sidebar .ant-radio-group-outline .ant-radio-button-wrapper:hover,
+    .cvat-objects-sidebar .ant-radio-group-outline .ant-radio-button-wrapper-checked {
+        color: var(--lg-ink);
+    }
+
+    .cvat-objects-sidebar .cvat-objects-sidebar-label-item span[role='img'].cvat-label-item-button-lock-enabled,
+    .cvat-objects-sidebar .cvat-objects-sidebar-label-item span[role='img'].cvat-label-item-button-hidden-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-outside-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-lock-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-occluded-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-pinned-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-hidden-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-object-item-button-keyframe-enabled,
+    .cvat-objects-sidebar span[role='img'].cvat-objects-sidebar-show-ground-truth-active,
+    .cvat-objects-sidebar span[role='img'].cvat-issues-sidebar-hidden-issues,
+    .cvat-objects-sidebar span[role='img'].cvat-issues-sidebar-hidden-resolved-status {
+        color: var(--lg-accent-text);
+    }
+
+    .cvat-objects-sidebar .ant-typography.ant-typography-secondary {
+        color: var(--lg-ink-2);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Review tools: the camera panel that sees the selected cuboid best.
+// ---------------------------------------------------------------------------
+html.cvat-lg .cvat-context-image-wrapper.cvat-context-image-best {
+    box-shadow:
+        inset 0 0 0 2px var(--lg-accent-hi),
+        inset 0 0 22px var(--lg-accent-glow);
+    animation: lg-best-view 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html.cvat-lg .cvat-context-image-best-tag {
+    background: linear-gradient(180deg, var(--lg-accent-hi) 0%, var(--lg-accent) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 40%), 0 2px 8px var(--lg-accent-glow);
+}
+
+@keyframes lg-best-view {
+    0% {
+        box-shadow:
+            inset 0 0 0 6px var(--lg-accent-hi),
+            inset 0 0 40px var(--lg-accent-glow);
+    }
+
+    100% {
+        box-shadow:
+            inset 0 0 0 2px var(--lg-accent-hi),
+            inset 0 0 22px var(--lg-accent-glow);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.cvat-lg .cvat-context-image-wrapper.cvat-context-image-best {
+        animation: none;
+    }
+}
+
+html.cvat-lg .cvat-context-image-wrapper.cvat-context-image-sees {
+    box-shadow: inset 0 0 0 1px var(--lg-accent-ring);
+}
+
+html.cvat-lg .cvat-context-image-best-tag.cvat-context-image-sees-tag {
+    background: var(--lg-accent-soft);
+    color: var(--lg-accent-text);
+    box-shadow: inset 0 0 0 1px var(--lg-accent-ring);
+}

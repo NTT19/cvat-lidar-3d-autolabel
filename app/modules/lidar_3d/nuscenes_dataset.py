@@ -119,8 +119,10 @@ class NuScenesMini:
                 self.sd_by_sample_chan[(sd["sample_token"], chan)] = sd
 
         self.anns_by_sample: Dict[str, List[Dict[str, Any]]] = {}
+        self.ann_by_tok: Dict[str, Dict[str, Any]] = {}
         for ann in _load_table(self.meta_dir, "sample_annotation"):
             self.anns_by_sample.setdefault(ann["sample_token"], []).append(ann)
+            self.ann_by_tok[ann["token"]] = ann
 
     def scene_names(self) -> List[str]:
         return [s["name"] for s in self.scenes]
@@ -269,6 +271,28 @@ class NuScenesMini:
             images=images,
         )
 
+    def _ann_velocity(self, ann: Dict[str, Any]) -> Optional[List[float]]:
+        """Global-frame XY velocity (m/s) from the previous/next annotation, as the nuScenes devkit does."""
+        prev = self.ann_by_tok.get(ann.get("prev") or "")
+        nxt = self.ann_by_tok.get(ann.get("next") or "")
+        first = prev or ann
+        last = nxt or ann
+        if first is last:
+            return None
+        t0 = self.samples_by_tok.get(first["sample_token"], {}).get("timestamp")
+        t1 = self.samples_by_tok.get(last["sample_token"], {}).get("timestamp")
+        if t0 is None or t1 is None:
+            return None
+        dt = (float(t1) - float(t0)) * 1e-6
+        if dt <= 0.0:
+            return None
+        if prev is not None and nxt is not None and dt > 3.0:
+            # Same cap as the devkit: very long gaps make the estimate meaningless.
+            return None
+        dx = float(last["translation"][0]) - float(first["translation"][0])
+        dy = float(last["translation"][1]) - float(first["translation"][1])
+        return [round(dx / dt, 4), round(dy / dt, 4)]
+
     def load_gt(self, sample_token: str) -> List[Dict[str, Any]]:
         """Offline-only helper converting GT boxes to LIDAR_TOP ``[cx, cy, cz, l, w, h, yaw]``."""
         _T_l2e, T_lidar_to_global, _h, _fwd = self._lidar_transforms(sample_token)
@@ -311,6 +335,7 @@ class NuScenesMini:
                     "num_radar_pts": int(ann.get("num_radar_pts", 0)),
                     "instance_token": str(ann.get("instance_token", "")),
                     "visibility_token": str(ann.get("visibility_token", "")),
+                    "velocity": self._ann_velocity(ann),
                 }
             )
         return gt_objs

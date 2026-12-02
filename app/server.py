@@ -27,6 +27,8 @@ from app.cvat.task_service import TaskMetadata, TaskService
 from app.modules.base_adapter import ModuleAdapter
 from app.modules.registry import CapabilityRegistry
 from app.pipeline.job_runner import JobRunner
+from app.pipeline.qc_service import run_job_qc
+from app.pipeline.review_log import ReviewLogStore, summarize
 from app.pipeline.run_store import RunStore
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,16 @@ class StartJobRequest(BaseModel):
     params: Dict[str, Any] = Field(default_factory=dict)
     frame_subset: Optional[List[int]] = None
     cleanup_frames_after_run: bool = False
+
+
+class QCRunRequest(BaseModel):
+    job_id: int
+    check_ground: bool = True
+    max_ground_frames: int = Field(default=60, ge=0, le=1000)
+
+
+class ReviewLogRequest(BaseModel):
+    entries: List[Dict[str, Any]] = Field(default_factory=list, max_length=500)
 
 
 class UploadJobRequest(BaseModel):
@@ -213,6 +225,45 @@ def create_app(container: Optional[PlatformContainer] = None) -> FastAPI:
             }
         finally:
             client.close()
+
+    @app.post("/api/qc/run")
+    async def run_auto_qc(req: QCRunRequest) -> Dict[str, Any]:
+        """Run Auto QC on the job's current annotations (read-only; nothing is written to CVAT)."""
+        from starlette.concurrency import run_in_threadpool
+
+        def _run() -> Dict[str, Any]:
+            client = ctx.make_cvat_client()
+            try:
+                return run_job_qc(
+                    client,
+                    req.job_id,
+                    check_ground=req.check_ground,
+                    max_ground_frames=req.max_ground_frames,
+                )
+            finally:
+                client.close()
+
+        return await run_in_threadpool(_run)
+
+    @app.post("/api/review-log")
+    async def append_review_log(req: ReviewLogRequest) -> Dict[str, Any]:
+        """Store cuboid review visits sent by the CVAT UI (seconds per box, edits)."""
+        stored = ReviewLogStore(ctx.settings.workspaces_dir).append(req.entries)
+        return {"stored": stored}
+
+    @app.get("/api/review-log/{job_id}/summary")
+    async def review_log_summary(job_id: int) -> Dict[str, Any]:
+        rows = ReviewLogStore(ctx.settings.workspaces_dir).read(job_id)
+        return {"job_id": job_id, **summarize(rows)}
+
+    @app.get("/api/review-log/{job_id}.csv")
+    async def review_log_csv(job_id: int) -> Response:
+        csv_text = ReviewLogStore(ctx.settings.workspaces_dir).to_csv(job_id)
+        return Response(
+            content=csv_text,
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="review_log_job_{job_id}.csv"'},
+        )
 
     @app.get("/api/capabilities")
     async def get_capabilities(

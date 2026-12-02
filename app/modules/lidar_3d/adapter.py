@@ -43,6 +43,7 @@ from app.modules.lidar_3d.pose_frustum_runner import (
 )
 from app.modules.lidar_3d.ego_motion import bev_keypoints, estimate_sequence_poses
 from app.modules.lidar_3d.track_anchor_refiner import refine_tracks_with_anchor_frame
+from app.modules.lidar_3d.qc_rules import cvat_cuboid_to_box7, size_clamp_status
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,17 @@ def _resolve_3d_label(raw_cls: str, labels: List[CVATLabelInfo]) -> Optional[str
     if key.endswith("s") and key[:-1] in exact_map:
         return exact_map[key[:-1]]
     return None
+
+
+def _prelabel_attributes(pred: CuboidPrediction3D) -> Dict[str, str]:
+    """Prediction attributes plus ``size_clamped`` (min / max / none) for the reviewer."""
+    attrs = dict(pred.attributes or {})
+    try:
+        box = cvat_cuboid_to_box7(pred.cuboid_points)
+        attrs["size_clamped"] = size_clamp_status(pred.cls_type, box)
+    except (IndexError, TypeError, ValueError):
+        pass
+    return attrs
 
 
 class Lidar3DDetectionAdapter(ModuleAdapter):
@@ -180,6 +192,20 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
             default=True,
             description="Activates Branch B (YOLOv8s-Pose 17-keypoint 3D orientation reasoning) for Pedestrian & Cyclist.",
             when_to_use="Keep enabled for street scenes with pedestrians and cyclists.",
+        ),
+        ParameterSpec(
+            name="vru_heading_mode",
+            label="VRU Heading Mode",
+            type="select",
+            default="full",
+            options=["full", "simplified"],
+            description=(
+                "How pedestrian / cyclist heading is decided from the pose (nuScenes 6-camera profile). "
+                "full: 17-keypoint 3D pose box fitter. simplified: the pose decides only the heading, "
+                "lifting shoulders and hips to 3D when the person is near (< 15 m) and using 2D shoulder "
+                "order + nose side against the camera ray (8 directions) when far."
+            ),
+            when_to_use="Try simplified for far or sparse pedestrians; compare the 180-degree flip rate of both.",
         ),
         ParameterSpec(
             name="enable_anti_flip",
@@ -548,6 +574,8 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
             cfg.enable_pose_branch = bool(params["enable_pose_branch"])
         if "enable_anti_flip" in params:
             cfg.enable_anti_flip = bool(params["enable_anti_flip"])
+        if params.get("vru_heading_mode") in ("full", "simplified"):
+            cfg.vru_heading_mode = str(params["vru_heading_mode"])
         if "include_heading_pointer" in params:
             cfg.include_heading_pointer = bool(params["include_heading_pointer"])
         if "min_vehicle_points" in params:
@@ -620,7 +648,7 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
                     points=pred.cuboid_points,
                     occluded=pred.occluded,
                     group=idx if pred.heading_points else 0,
-                    attributes=pred.attributes,
+                    attributes=_prelabel_attributes(pred),
                     confidence=pred.confidence,
                     source_module=self.module_id,
                 )
@@ -904,7 +932,7 @@ class Lidar3DDetectionAdapter(ModuleAdapter):
                         points=pred.cuboid_points,
                         outside=False,
                         occluded=pred.occluded,
-                        attributes=pred.attributes,
+                        attributes=_prelabel_attributes(pred),
                     )
                 )
                 next_frame = items[idx + 1][0] if idx + 1 < len(items) else None

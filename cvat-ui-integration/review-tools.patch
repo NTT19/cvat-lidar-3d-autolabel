@@ -1,0 +1,335 @@
+diff --git a/cvat-ui/src/components/annotation-page/canvas/views/context-image/camera-arrangement.ts b/cvat-ui/src/components/annotation-page/canvas/views/context-image/camera-arrangement.ts
+new file mode 100644
+index 0000000..b8676e2
+--- /dev/null
++++ b/cvat-ui/src/components/annotation-page/canvas/views/context-image/camera-arrangement.ts
+@@ -0,0 +1,112 @@
++// Copyright (C) CVAT.ai Corporation
++//
++// SPDX-License-Identifier: MIT
++
++// Puts the cameras that see the selected cuboid into the first context-image panels.
++//
++// Every context-image panel registers itself here. When a cuboid is selected, the panels
++// (whatever their number: the default layout or panels the user added) are ordered by
++// their position on screen, top to bottom then left to right. The camera that sees the
++// cuboid best goes to the first panel, the next one to the second panel, and so on.
++// Remaining panels keep their camera unless it is now shown elsewhere, in which case they
++// take a camera that is not on screen yet.
++
++export interface ContextPanelHandle {
++    id: number;
++    element: () => HTMLElement | null;
++    currentKey: () => string | undefined;
++    showKey: (key: string) => void;
++}
++
++const panels = new Map<number, ContextPanelHandle>();
++let lastSignature = '';
++let lastRanking = '';
++let arrangedAt = 0;
++let timer = 0;
++
++// Selection flickers while the pointer crosses objects; arrange only once it settles.
++const SETTLE_MS = 180;
++// Right after a frame change the images and objects of the new frame are still arriving,
++// so the first ranking can be stale. Within this window a changed ranking re-arranges.
++const RESETTLE_MS = 2000;
++
++export function registerContextPanel(handle: ContextPanelHandle): () => void {
++    panels.set(handle.id, handle);
++    return () => {
++        if (panels.get(handle.id) === handle) {
++            panels.delete(handle.id);
++        }
++    };
++}
++
++function orderedPanels(): ContextPanelHandle[] {
++    return Array.from(panels.values())
++        .map((panel) => ({ panel, rect: panel.element()?.getBoundingClientRect() }))
++        .filter((item) => item.rect && item.rect.width > 0)
++        .sort((a, b) => {
++            const rowA = Math.round(a.rect!.top / 24);
++            const rowB = Math.round(b.rect!.top / 24);
++            return rowA === rowB ? a.rect!.left - b.rect!.left : rowA - rowB;
++        })
++        .map((item) => item.panel);
++}
++
++function arrange(rankedKeys: string[], allKeys: string[]): void {
++    const ordered = orderedPanels();
++    if (!ordered.length) return;
++
++    const desired: (string | undefined)[] = ordered.map((_panel, i) => rankedKeys[i]);
++    const used = new Set(desired.filter((key): key is string => Boolean(key)));
++
++    ordered.forEach((panel, i) => {
++        if (desired[i]) return;
++        const current = panel.currentKey();
++        if (current && !used.has(current)) {
++            desired[i] = current;
++            used.add(current);
++        }
++    });
++
++    ordered.forEach((_panel, i) => {
++        if (desired[i]) return;
++        const next = allKeys.find((key) => !used.has(key));
++        if (next) {
++            desired[i] = next;
++            used.add(next);
++        }
++    });
++
++    ordered.forEach((panel, i) => {
++        const key = desired[i];
++        if (key && key !== panel.currentKey()) {
++            panel.showKey(key);
++        }
++    });
++}
++
++/**
++ * Ask for the cameras to be arranged for a selection. ``signature`` identifies the
++ * selection (frame + object). A selection is arranged once its data has settled; after
++ * that the panels stay put, so they do not move while the cuboid is being edited.
++ */
++export function requestCameraArrangement(signature: string, rankedKeys: string[], allKeys: string[]): void {
++    if (!signature) {
++        lastSignature = '';
++        lastRanking = '';
++        window.clearTimeout(timer);
++        return;
++    }
++    if (!rankedKeys.length) return;
++    const ranking = rankedKeys.join('|');
++    if (signature === lastSignature) {
++        const settling = performance.now() - arrangedAt < RESETTLE_MS;
++        if (!settling || ranking === lastRanking) return;
++    }
++    window.clearTimeout(timer);
++    timer = window.setTimeout(() => {
++        lastSignature = signature;
++        lastRanking = ranking;
++        arrangedAt = performance.now();
++        arrange(rankedKeys, allKeys);
++    }, SETTLE_MS);
++}
+diff --git a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
+index cb0580b..d11c05f 100644
+--- a/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
++++ b/cvat-ui/src/components/annotation-page/canvas/views/context-image/context-image.tsx
+@@ -19,12 +19,14 @@ import { ColorBy, CombinedState } from 'reducers';
+ import { ObjectState, ShapeType } from 'cvat-core-wrapper';
+ import { Canvas3d } from 'cvat-canvas3d-wrapper';
+ import {
++    cuboidImageCoverage,
+     drawProjectedCuboids,
+     matchCameraCalib,
+     parsePcdCalibration,
+     ProjectedCuboidInput,
+ } from 'utils/pcd-calibration';
+ import ContextImageSelector from './context-image-selector';
++import { registerContextPanel, requestCameraArrangement } from './camera-arrangement';
+ 
+ interface Props {
+     offset: number[];
+@@ -42,6 +44,7 @@ function ContextImage(props: Props): JSX.Element {
+     const defaultContextImageOffset = (offset[1] || 0);
+ 
+     const canvasRef = useRef<HTMLCanvasElement>(null);
++    const wrapperRef = useRef<HTMLDivElement>(null);
+     const {
+         job,
+         frame,
+@@ -201,8 +204,67 @@ function ContextImage(props: Props): JSX.Element {
+     ]);
+ 
+     const contextImageName = Object.keys(contextImageData).sort()[contextImageOffset];
++
++    // Cameras that see the selected cuboid, best first (projected area inside the image).
++    const rankedCameraKeys = useMemo((): string[] => {
++        if (activatedStateID === null || defaultFrameOffset !== 0 || !pcdCalib) return [];
++        const liveCuboids = typeof canvasInstance?.getDrawnCuboids === 'function' ?
++            canvasInstance.getDrawnCuboids() : [];
++        const live = liveCuboids.find((c) => c.clientID === activatedStateID);
++        const state = annotations.find((st) => st.clientID === activatedStateID);
++        const points = live?.points ?? (
++            state && state.shapeType === ShapeType.CUBOID ? state.points as number[] : null
++        );
++        if (!points || points.length < 9) return [];
++        const scored: [string, number][] = [];
++        Object.keys(contextImageData).sort().forEach((key, idx) => {
++            const image = contextImageData[key];
++            const model = image ? matchCameraCalib(pcdCalib, key, idx) : null;
++            if (!model) return;
++            const coverage = cuboidImageCoverage(points, model, image.width, image.height);
++            if (coverage > 0) scored.push([key, coverage]);
++        });
++        return scored.sort((a, b) => b[1] - a[1]).map(([key]) => key);
++    }, [activatedStateID, annotations, canvasInstance, canvasRevision, contextImageData, pcdCalib, defaultFrameOffset]);
++
++    // Register this panel so the cameras can be arranged across all panels.
++    const contextImageNameRef = useRef<string | undefined>(contextImageName);
++    contextImageNameRef.current = contextImageName;
++    const contextImageDataRef = useRef(contextImageData);
++    contextImageDataRef.current = contextImageData;
++    useEffect(() => registerContextPanel({
++        id: defaultContextImageOffset,
++        element: () => wrapperRef.current,
++        currentKey: () => contextImageNameRef.current,
++        showKey: (key: string) => {
++            const index = Object.keys(contextImageDataRef.current).sort().indexOf(key);
++            if (index >= 0) setContextImageOffset(index);
++        },
++    }), [defaultContextImageOffset]);
++
++    // On each new selection, put the cameras that see it into the first panels.
++    useEffect(() => {
++        if (defaultFrameOffset !== 0) return;
++        if (activatedStateID === null) {
++            requestCameraArrangement('', [], []);
++            return;
++        }
++        requestCameraArrangement(
++            `${frame}:${activatedStateID}`,
++            rankedCameraKeys,
++            Object.keys(contextImageData).sort(),
++        );
++    }, [frame, activatedStateID, rankedCameraKeys]);
++
++    const seenRank = contextImageName ? rankedCameraKeys.indexOf(contextImageName) : -1;
++    const bestCameraKey = rankedCameraKeys[0] ?? null;
++    const isBestView = Boolean(bestCameraKey) && contextImageName === bestCameraKey;
++    const seesObject = seenRank > 0;
++    let wrapperClass = 'cvat-context-image-wrapper';
++    if (isBestView) wrapperClass += ' cvat-context-image-best';
++    if (seesObject) wrapperClass += ' cvat-context-image-sees';
+     return (
+-        <div className='cvat-context-image-wrapper'>
++        <div ref={wrapperRef} className={wrapperClass}>
+             <div className='cvat-context-image-header'>
+                 { relatedFiles > 1 && (
+                     <SettingOutlined
+@@ -216,6 +278,18 @@ function ContextImage(props: Props): JSX.Element {
+                     <CVATTooltop title={contextImageName}>
+                         <Text>{contextImageName}</Text>
+                     </CVATTooltop>
++                    {isBestView && (
++                        <CVATTooltop title='This camera sees the selected cuboid best'>
++                            <span className='cvat-context-image-best-tag'>best view</span>
++                        </CVATTooltop>
++                    )}
++                    {seesObject && (
++                        <CVATTooltop title={`This camera also sees the selected cuboid (#${seenRank + 1})`}>
++                            <span className='cvat-context-image-best-tag cvat-context-image-sees-tag'>
++                                {`sees it #${seenRank + 1}`}
++                            </span>
++                        </CVATTooltop>
++                    )}
+                 </div>
+             </div>
+             { (hasError ||
+diff --git a/cvat-ui/src/components/annotation-page/canvas/views/context-image/styles.scss b/cvat-ui/src/components/annotation-page/canvas/views/context-image/styles.scss
+index 1129491..846e1b0 100644
+--- a/cvat-ui/src/components/annotation-page/canvas/views/context-image/styles.scss
++++ b/cvat-ui/src/components/annotation-page/canvas/views/context-image/styles.scss
+@@ -146,3 +146,38 @@
+         }
+     }
+ }
++
++// Review tools: the panel whose camera sees the selected cuboid best.
++.cvat-context-image-wrapper.cvat-context-image-best {
++    box-shadow: inset 0 0 0 2px $border-color-hover;
++    border-radius: $border-radius-base;
++    animation: cvat-context-image-best-pop 0.45s ease-out;
++}
++
++.cvat-context-image-best-tag {
++    margin-left: $grid-unit-size;
++    padding: 0 $grid-unit-size * 0.75;
++    border-radius: 999px;
++    background: $border-color-hover;
++    color: #fff;
++    font-size: 10px;
++    font-weight: 600;
++    line-height: 16px;
++    vertical-align: middle;
++}
++
++.cvat-context-image-wrapper.cvat-context-image-sees {
++    box-shadow: inset 0 0 0 1px $border-color-hover;
++    border-radius: $border-radius-base;
++}
++
++.cvat-context-image-best-tag.cvat-context-image-sees-tag {
++    background: transparent;
++    color: $border-color-hover;
++    box-shadow: inset 0 0 0 1px $border-color-hover;
++}
++
++@keyframes cvat-context-image-best-pop {
++    0% { box-shadow: inset 0 0 0 6px rgba(64, 169, 255, 60%); }
++    100% { box-shadow: inset 0 0 0 2px $border-color-hover; }
++}
+diff --git a/cvat-ui/src/index.tsx b/cvat-ui/src/index.tsx
+index 2e2f8ad..05781e8 100644
+--- a/cvat-ui/src/index.tsx
++++ b/cvat-ui/src/index.tsx
+@@ -29,6 +29,7 @@ import LayoutGrid from 'components/layout-grid/layout-grid';
+ import { logError } from 'cvat-logger';
+ import createCVATStore, { getCVATStore } from 'cvat-store';
+ import createRootReducer from 'reducers/root-reducer';
++import { enableReviewLog } from 'review-log';
+ import { activateOrganizationAsync } from 'actions/organization-actions';
+ import { resetErrors, resetMessages } from 'actions/notification-actions';
+ import { getInvitationsAsync } from 'actions/invitations-actions';
+@@ -43,6 +44,7 @@ import {
+ import './utils/dayjs-wrapper';
+ 
+ createCVATStore(createRootReducer);
++enableReviewLog();
+ 
+ const cvatStore = getCVATStore();
+ 
+diff --git a/cvat-ui/src/utils/pcd-calibration.ts b/cvat-ui/src/utils/pcd-calibration.ts
+index 605156c..a9e3554 100644
+--- a/cvat-ui/src/utils/pcd-calibration.ts
++++ b/cvat-ui/src/utils/pcd-calibration.ts
+@@ -301,6 +301,34 @@ function clipAndProjectSegment(
+     return [uvA, uvB];
+ }
+ 
++/**
++ * Share of the image covered by a cuboid's projection (0 when the camera cannot see it).
++ * Used to pick the camera that sees a selected cuboid best.
++ */
++export function cuboidImageCoverage(
++    points: number[],
++    model: CameraProjectionModel,
++    imgWidth: number,
++    imgHeight: number,
++): number {
++    if (points.length < 9 || imgWidth <= 0 || imgHeight <= 0) return 0;
++    const Z_NEAR = 0.1;
++    const projected = computeCuboidCornersWorld(points)
++        .map((pt) => toCameraCoords(pt, model))
++        .filter((pt) => pt[2] > Z_NEAR)
++        .map((pt) => projectCameraPoint(pt, model, imgWidth, imgHeight))
++        .filter((uv): uv is [number, number] => uv !== null);
++    if (projected.length < 4) return 0;
++    const us = projected.map((uv) => uv[0]);
++    const vs = projected.map((uv) => uv[1]);
++    const left = Math.max(0, Math.min(...us));
++    const right = Math.min(imgWidth, Math.max(...us));
++    const top = Math.max(0, Math.min(...vs));
++    const bottom = Math.min(imgHeight, Math.max(...vs));
++    if (right <= left || bottom <= top) return 0;
++    return ((right - left) * (bottom - top)) / (imgWidth * imgHeight);
++}
++
+ export function drawProjectedCuboids(
+     ctx: CanvasRenderingContext2D,
+     imgWidth: number,

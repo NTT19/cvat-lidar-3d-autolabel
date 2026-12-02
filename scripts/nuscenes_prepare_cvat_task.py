@@ -52,6 +52,13 @@ def _build_cvat_labels(models_mod: Any) -> List[Any]:
                 default_value="A_vehicle_lshape",
             ),
             models_mod.AttributeRequest(
+                name="size_clamped",
+                mutable=True,
+                input_type=models_mod.InputTypeEnum("select"),
+                values=["none", "min", "max"],
+                default_value="none",
+            ),
+            models_mod.AttributeRequest(
                 name="camera",
                 mutable=True,
                 input_type=models_mod.InputTypeEnum("text"),

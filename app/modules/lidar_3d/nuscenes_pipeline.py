@@ -26,6 +26,7 @@ from app.modules.lidar_3d.nuscenes_profile import (
     NuScenesFrameCalib,
     wrap_angle,
 )
+from app.modules.lidar_3d.vru_heading import simplified_vru_heading
 from app.modules.lidar_3d.nuscenes_tracker import (
     FrameCandidate3D,
     NuScenesGlobalTracker,
@@ -116,6 +117,9 @@ class NuScenesPipelineConfig:
     )
     enable_pose_branch: bool = True
     enable_anti_flip: bool = True
+    # "full": 17-joint pose box fitter; "simplified": pose decides only the heading
+    # (lift shoulders/hips when near, 2D cues + camera ray when far), see vru_heading.py.
+    vru_heading_mode: str = "full"
     enable_temporal_tracking: bool = True
     enable_monocular_fallback: bool = True
     enable_barrier_split: bool = True
@@ -232,6 +236,8 @@ class NuScenesPipelineConfig:
             "lidar_first_dense_pts",
             "min_vehicle_pts",
         )
+        if data.get("vru_heading_mode") in ("full", "simplified"):
+            cfg.vru_heading_mode = str(data["vru_heading_mode"])
         for fld in scalar_fields:
             if fld in data:
                 cur = getattr(cfg, fld)
@@ -1439,11 +1445,14 @@ class NuScenesFrustumPipeline:
                 box7[4] = float(np.clip(box7[4], prior_w * lo_s, prior_w * hi_s))
                 box7[5] = float(np.clip(box7[5], prior_h * lo_s, prior_h * hi_s))
                 box7[2] = gz + 0.5 * box7[5]
+                yaw_source = pose_res.yaw_source
+                if self.config.vru_heading_mode == "simplified":
+                    yaw_source = self._apply_simplified_heading(box7, keypoints_2d, cam, pts_xyz, pts_2d_p)
                 best_iou = max(
                     (compute_box_reprojection_iou(box7, calib.cameras[cn], d.box2d) for cn, d in cam_obs if cn in calib.cameras),
                     default=0.0,
                 )
-                return box7, best_iou, pose_res.valid_keypoints_count, pose_res.yaw_source
+                return box7, best_iou, pose_res.valid_keypoints_count, yaw_source
 
         # Vehicles & two-wheelers: voxelized L-shape / PCA + multi-cam 2D reprojection optimization
         pts_xy = pts_xyz[:, :2].astype(np.float64)
@@ -1615,11 +1624,39 @@ class NuScenesFrustumPipeline:
                 enable_ground_snap=True,
             )
             valid_kpts = pose_res.valid_keypoints_count
-            if valid_kpts >= 4:
+            if self.config.vru_heading_mode == "simplified":
+                simple_src = self._apply_simplified_heading(
+                    best_box, keypoints_2d, calib.cameras[primary_cam], pts_xyz, pts_2d_b
+                )
+                if simple_src != "vru_none":
+                    yaw_source = simple_src
+            elif valid_kpts >= 4:
                 best_box[6] = float(pose_res.box_3d[6])
                 yaw_source = pose_res.yaw_source
 
         return best_box, best_iou, valid_kpts, yaw_source
+
+    @staticmethod
+    def _apply_simplified_heading(
+        box7: np.ndarray,
+        keypoints_2d: Optional[np.ndarray],
+        cam: NuScenesCameraCalib,
+        pts_xyz: np.ndarray,
+        pts_2d: np.ndarray,
+    ) -> str:
+        """Mentor's simplified VRU heading: set ``box7`` yaw from pose when it can decide.
+
+        Returns the yaw source (``vru_pose3d_near`` / ``vru_pose2d_ray``), or ``vru_none``
+        when the pose cannot decide; the yaw is then left as fitted and tracking or the
+        reviewer settles it.
+        """
+        res = simplified_vru_heading(
+            keypoints_2d, cam.T_lidar_to_cam, pts_xyz[:, :3], pts_2d, (float(box7[0]), float(box7[1]))
+        )
+        if res.yaw is None:
+            return "vru_none"
+        box7[6] = float(res.yaw)
+        return f"vru_{res.source}"
 
     def _disambiguate_heading_ego_frame(
         self,

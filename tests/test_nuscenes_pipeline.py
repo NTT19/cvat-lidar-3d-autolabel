@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from app.modules.lidar_3d.nuscenes_detector2d import Det2D
-from app.modules.lidar_3d.nuscenes_eval import evaluate_nuscenes
+from app.modules.lidar_3d.nuscenes_eval import evaluate_nuscenes, format_eval_table
 from app.modules.lidar_3d.nuscenes_pipeline import (
     NuScenesFrustumPipeline,
     NuScenesPipelineConfig,
@@ -124,6 +124,38 @@ class NuScenesPipelineTests(unittest.TestCase):
         self.assertAlmostEqual(res["mASE"], 0.0, places=2)
         self.assertAlmostEqual(res["mAOE"], 0.0, places=3)
         self.assertGreater(res["NDS_proxy"], 0.90)
+
+    def test_flip_rate_counts_backwards_boxes_by_range_and_static(self) -> None:
+        ped = lambda x, y, yaw, vel: {  # noqa: E731
+            "category": "pedestrian", "box": [x, y, -1.0, 0.7, 0.7, 1.7, yaw],
+            "num_lidar_pts": 8, "num_radar_pts": 0, "velocity": vel,
+        }
+        gts = {
+            "f0": [
+                ped(5.0, 5.0, 0.0, [0.0, 0.0]),     # near, static
+                ped(10.0, -4.0, 0.0, [1.2, 0.0]),   # near, walking
+                ped(25.0, 0.0, 0.0, None),          # mid range, speed unknown
+            ],
+        }
+        preds = {
+            "f0": [
+                {"category": "pedestrian", "confidence": 0.9, "box": [5.1, 5.0, -1.0, 0.7, 0.7, 1.7, math.pi]},  # flipped
+                {"category": "pedestrian", "confidence": 0.8, "box": [10.1, -4.0, -1.0, 0.7, 0.7, 1.7, 0.1]},     # fine
+                {"category": "pedestrian", "confidence": 0.7, "box": [25.1, 0.0, -1.0, 0.7, 0.7, 1.7, -2.9]},     # flipped
+            ]
+        }
+        res = evaluate_nuscenes(preds, gts)
+        flip = res["per_class"]["pedestrian"]["flip"]
+        self.assertEqual(flip["tp"], 3)
+        self.assertEqual(flip["flips"], 2)
+        self.assertAlmostEqual(flip["flip_rate"], 2 / 3, places=3)
+        self.assertEqual(flip["by_range"]["0-20m"], {"tp": 2, "flips": 1, "flip_rate": 0.5})
+        self.assertEqual(flip["by_range"]["20-30m"]["flips"], 1)
+        self.assertEqual((flip["static_tp"], flip["static_flips"]), (1, 1))
+        self.assertEqual(res["flip_vru"]["flips"], 2)
+        # Classes without a front/back are left out of flip statistics.
+        self.assertIsNone(res["per_class"]["barrier"]["flip"])
+        self.assertIn("180-deg flips", format_eval_table(res))
 
     def test_barrier_row_splitting(self) -> None:
         rng = np.random.default_rng(42)

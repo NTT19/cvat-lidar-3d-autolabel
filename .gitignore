@@ -2,6 +2,7 @@
 .env
 .backups/
 .ultralytics/
+.cvat-upstream/
 workspaces/
 weights/*.pt
 weights/**/*.pt
