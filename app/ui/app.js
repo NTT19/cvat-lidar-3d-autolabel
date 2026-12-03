@@ -66,6 +66,8 @@
     if (!targetEl) return;
     targetEl.innerHTML = "";
     targetEl.className = `alert ${kind === "warn" ? "alert-warn" : kind === "err" ? "alert-err" : kind === "ok" ? "alert-ok" : ""}`;
+    targetEl.setAttribute("role", kind === "err" ? "alert" : "status");
+    targetEl.setAttribute("aria-live", kind === "err" ? "assertive" : "polite");
     const span = document.createElement("span");
     span.className = "alert-msg";
     span.textContent = msg;

@@ -44,7 +44,7 @@
     <div class="topbar-meta">
       <div class="topbar-title-row">
         <h1>Auto Label 3D</h1>
-        <span id="overallStatus" class="status-pill" data-state="idle">
+        <span id="overallStatus" class="status-pill" data-state="idle" role="status" aria-live="polite">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="overallStatusText">Not run</span>
         </span>
@@ -104,9 +104,9 @@
             </div>
 
             <div class="step-body">
-              <div id="capabilityNotice" class="alert alert-warn hidden"></div>
+              <div id="capabilityNotice" class="alert alert-warn hidden" role="status" aria-live="polite"></div>
 
-              <div id="modelDownloadBox" class="alert alert-warn hidden">
+              <div id="modelDownloadBox" class="alert alert-warn hidden" role="status" aria-live="polite">
                 <div class="alert-msg">
                   <span id="modelNotes">Model weights are not on this machine yet.</span>
                   <div id="modelDownloadProgressWrap" class="progress-wrap download-progress hidden">
@@ -136,7 +136,7 @@
                   <span id="jobProgressPct" class="mono">0%</span>
                 </div>
                 <div class="proc-meta">
-                  <p id="procLine" class="status-text mono"></p>
+                  <p id="procLine" class="status-text mono" role="status" aria-live="polite"></p>
                   <span id="procElapsed" class="status-text mono"></span>
                 </div>
               </div>
@@ -164,7 +164,7 @@
             <div id="stepReviewBody" class="fold-panel" data-open="false">
               <div class="fold-inner">
                 <div class="step-body">
-                  <div id="validationBox" class="alert hidden"></div>
+                  <div id="validationBox" class="alert hidden" role="status" aria-live="polite"></div>
 
                   <details id="previewDetails" class="sub-details hidden">
                     <summary>Frame preview</summary>
@@ -209,7 +209,7 @@
                     <button id="rollbackBtn" class="btn btn-danger-outline" type="button" disabled>Undo upload</button>
                     <span id="uploadDisabledReason" class="inline-reason">Run auto-labeling first.</span>
                   </div>
-                  <div id="uploadFeedback" class="alert hidden"></div>
+                  <div id="uploadFeedback" class="alert hidden" role="status" aria-live="polite"></div>
                 </div>
               </div>
             </div>
@@ -242,14 +242,14 @@
                   <div class="row-actions">
                     <button id="runQcBtn" class="btn btn-secondary" type="button">Run Auto QC</button>
                   </div>
-                  <div id="qcFeedback" class="alert hidden"></div>
+                  <div id="qcFeedback" class="alert hidden" role="status" aria-live="polite"></div>
                   <div id="qcStats" class="stats-grid hidden">
                     <div class="stat"><span class="stat-label">Boxes</span><strong id="qcBoxes">0</strong></div>
                     <div class="stat"><span class="stat-label">OK</span><strong id="qcOk" class="qc-ok">0</strong></div>
                     <div class="stat"><span class="stat-label">Review</span><strong id="qcReview" class="qc-review">0</strong></div>
                     <div class="stat"><span class="stat-label">Poor</span><strong id="qcPoor" class="qc-poor">0</strong></div>
                   </div>
-                  <div id="qcEmptyState" class="empty-state hidden"></div>
+                  <div id="qcEmptyState" class="empty-state hidden" role="status" aria-live="polite"></div>
                   <ol id="qcIssueList" class="qc-issues"></ol>
                 </div>
               </div>
@@ -281,8 +281,8 @@
                     <button id="refreshTimingBtn" class="btn btn-secondary" type="button">Refresh</button>
                     <a id="timingCsvLink" class="btn btn-secondary" href="#" download>Download CSV</a>
                   </div>
-                  <div id="timingFeedback" class="alert hidden"></div>
-                  <div id="timingEmptyState" class="empty-state hidden"></div>
+                  <div id="timingFeedback" class="alert hidden" role="status" aria-live="polite"></div>
+                  <div id="timingEmptyState" class="empty-state hidden" role="status" aria-live="polite"></div>
                   <div class="tbl-wrap" tabindex="0" aria-label="Review timing table">
                     <table id="timingTable" class="timing-table hidden">
                       <thead>

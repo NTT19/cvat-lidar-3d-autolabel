@@ -133,6 +133,8 @@ function AutoLabelButton(props: Readonly<Props>): JSX.Element {
             }
             if (data.type === 'sual:upload_complete') {
                 setUploadCompleted(true);
+            } else if (data.type === 'sual:reload_cvat') {
+                window.location.reload();
             } else if (data.type === 'sual:goto' && variant === 'annotation' && Number.isInteger(data.frame)) {
                 const serverId = Number.isInteger(data.serverId) ? data.serverId : null;
                 jumpToObject(data.frame, serverId);
@@ -223,21 +225,21 @@ function AutoLabelButton(props: Readonly<Props>): JSX.Element {
                             icon={<ReloadOutlined />}
                             onClick={handleReloadCvat}
                         >
-                            {uploadCompleted ? 'Upload Done — Reload CVAT' : 'Reload CVAT'}
+                            {uploadCompleted ? 'Reload to show new labels' : 'Reload CVAT'}
                         </Button>
                         <Button
                             size='small'
                             icon={<ExportOutlined />}
                             onClick={handleOpenTab}
                         >
-                            Open Tab
+                            Open in new tab
                         </Button>
                     </Space>
                 )}
             >
                 {hasOpened && (
                     <iframe
-                        title='Super Ultra Auto Labeling Tool'
+                        title='Auto Label 3D'
                         src={dashboardUrl}
                         style={{
                             width: '100%',

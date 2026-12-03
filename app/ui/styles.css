@@ -14,14 +14,17 @@
   --raised: #eceff4;
   --ink: #111827;
   --ink-2: #4b5565;
-  --ink-3: #6b7487;
+  --ink-3: #596275;
   --line: rgba(17, 24, 39, 0.08);
   --line-strong: rgba(17, 24, 39, 0.14);
+  --control-border: rgba(17, 24, 39, 0.48);
 
   --accent: #5b45e0;
-  --pos: #16a34a;
-  --warn: #b45309;
-  --neg: #dc2626;
+  --pos: #146c34;
+  --warn: #9a4508;
+  --neg: #b91c1c;
+  --danger-bg: #b91c1c;
+  --danger-ink: #ffffff;
 
   --primary-bg: #111827;
   --primary-ink: #ffffff;
@@ -42,8 +45,8 @@
 }
 
 :root[data-lg-tone="aurora"] { --accent: #5b45e0; }
-:root[data-lg-tone="ocean"] { --accent: #087f8b; }
-:root[data-lg-tone="sunset"] { --accent: #c2410c; }
+:root[data-lg-tone="ocean"] { --accent: #076f7a; }
+:root[data-lg-tone="sunset"] { --accent: #b53b0a; }
 
 /* ------------------------------------------------------------------ tokens: dark */
 :root[data-lg-mode="dark"] {
@@ -54,13 +57,16 @@
   --raised: #1a1e28;
   --ink: #eef0f5;
   --ink-2: #a3a9b8;
-  --ink-3: #7a8296;
+  --ink-3: #8a93a8;
   --line: rgba(238, 240, 245, 0.08);
   --line-strong: rgba(238, 240, 245, 0.14);
+  --control-border: rgba(238, 240, 245, 0.38);
 
   --pos: #4cc38a;
   --warn: #e2a336;
-  --neg: #e5484d;
+  --neg: #f26468;
+  --danger-bg: #b91c1c;
+  --danger-ink: #ffffff;
 
   --primary-bg: #eef0f5;
   --primary-ink: #0b0d14;
@@ -79,6 +85,7 @@
 
 html {
   background: var(--bg);
+  scroll-padding-block-start: 64px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -524,7 +531,7 @@ select {
   width: 100%;
   min-width: 0;
   padding: 0 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-ctl);
   font: inherit;
   font-size: 0.875rem;
@@ -580,7 +587,7 @@ input[type="checkbox"] {
   justify-content: center;
   min-height: 36px;
   padding: 6px 14px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--r-ctl);
   font: inherit;
   font-size: 0.875rem;
@@ -612,13 +619,13 @@ input[type="checkbox"] {
 .btn-lg { min-height: 40px; padding: 8px 18px; }
 .btn-sm { min-height: 32px; padding: 4px 10px; font-size: 0.8125rem; }
 
-.btn-danger-outline { color: var(--neg); background: transparent; border-color: var(--line-strong); }
-.btn-danger-solid { border-color: transparent; color: #ffffff; background: var(--neg); }
+.btn-danger-outline { color: var(--neg); background: transparent; border-color: var(--control-border); }
+.btn-danger-solid { border-color: transparent; color: var(--danger-ink); background: var(--danger-bg); }
 
 .btn-ghost {
   min-height: 32px;
   padding: 4px 12px;
-  border-color: var(--line-strong);
+  border-color: var(--control-border);
   color: var(--ink-2);
   background: transparent;
 }
@@ -1031,5 +1038,14 @@ dialog::backdrop {
 
   .qc-issue {
     animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn-primary,
+  .btn-danger-solid,
+  .progress-track,
+  .progress-fill {
+    border: 1px solid ButtonText;
   }
 }
