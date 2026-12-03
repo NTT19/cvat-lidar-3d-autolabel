@@ -1,4 +1,4 @@
-name: Build, Push (Docker Hub) & Deploy (Azure VM)
+name: Build, Push (Docker Hub & GHCR) & Deploy (Azure VM)
 
 on:
   push:
@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,7 +33,7 @@ env:
 
 jobs:
   build-cvat-ui:
-    name: Build & Push cvat-ui (Docker Hub)
+    name: Build & Push cvat-ui (Docker Hub & GHCR)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -49,6 +50,7 @@ jobs:
       - name: Prepare image metadata
         id: meta
         run: |
+          echo "owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "${GITHUB_OUTPUT}"
           echo "short_sha=$(git rev-parse --short HEAD)" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
@@ -59,6 +61,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & push cvat-ui image
         uses: docker/build-push-action@v6
@@ -68,15 +77,20 @@ jobs:
           push: true
           build-args: |
             REACT_APP_AUTOLABEL_DASHBOARD_URL=/autolabel
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-ui:${{ env.CVAT_VERSION }}-autolabel
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-ui:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-ui:sha-${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-ui:${{ env.CVAT_VERSION }}-autolabel
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-ui:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-ui:sha-${{ steps.meta.outputs.short_sha }}
           cache-from: type=gha,scope=cvat-ui
           cache-to: type=gha,mode=max,scope=cvat-ui
 
   build-backend-cpu:
-    name: Build & Push cvat-lidar-3d-backend CPU (Docker Hub)
+    name: Build & Push cvat-lidar-3d-backend CPU (Docker Hub & GHCR)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -85,6 +99,7 @@ jobs:
       - name: Prepare image metadata
         id: meta
         run: |
+          echo "owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "${GITHUB_OUTPUT}"
           echo "short_sha=$(git rev-parse --short HEAD)" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
@@ -95,6 +110,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & push backend CPU image
         uses: docker/build-push-action@v6
@@ -104,15 +126,20 @@ jobs:
           push: true
           build-args: |
             TORCH_VARIANT=cpu
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-lidar-3d-backend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-lidar-3d-backend:cpu
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-lidar-3d-backend:sha-${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-lidar-3d-backend:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-lidar-3d-backend:cpu
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-lidar-3d-backend:sha-${{ steps.meta.outputs.short_sha }}
           cache-from: type=gha,scope=backend-cpu
           cache-to: type=gha,mode=max,scope=backend-cpu
 
   build-backend-gpu:
-    name: Build & Push cvat-lidar-3d-backend GPU (Docker Hub)
+    name: Build & Push cvat-lidar-3d-backend GPU (Docker Hub & GHCR)
     if: github.event_name == 'workflow_dispatch' && inputs.build_gpu
     runs-on: ubuntu-latest
     steps:
@@ -122,6 +149,7 @@ jobs:
       - name: Prepare image metadata
         id: meta
         run: |
+          echo "owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "${GITHUB_OUTPUT}"
           echo "short_sha=$(git rev-parse --short HEAD)" >> "${GITHUB_OUTPUT}"
 
       - name: Set up Docker Buildx
@@ -133,6 +161,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build & push backend CUDA image
         uses: docker/build-push-action@v6
         with:
@@ -141,9 +176,13 @@ jobs:
           push: true
           build-args: |
             TORCH_VARIANT=cu124
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-lidar-3d-backend:gpu
             ${{ secrets.DOCKERHUB_USERNAME }}/cvat-lidar-3d-backend:gpu-sha-${{ steps.meta.outputs.short_sha }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-lidar-3d-backend:gpu
+            ghcr.io/${{ steps.meta.outputs.owner }}/cvat-lidar-3d-backend:gpu-sha-${{ steps.meta.outputs.short_sha }}
           cache-from: type=gha,scope=backend-gpu
           cache-to: type=gha,mode=max,scope=backend-gpu
 
