@@ -307,6 +307,21 @@ pre {
   }
 }
 
+/* One panel per CVAT button (?view=, set before first paint in index.html):
+   label = run + upload, qc = Auto QC, timing = Review timing. One column each. */
+:root[data-view] .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+:root[data-view="label"] .tools-col,
+:root[data-view="qc"] .flow-col,
+:root[data-view="qc"] #timingCard,
+:root[data-view="qc"] #taskWarnings,
+:root[data-view="qc"] #overallStatus,
+:root[data-view="timing"] .flow-col,
+:root[data-view="timing"] #qcCard,
+:root[data-view="timing"] #taskWarnings,
+:root[data-view="timing"] #overallStatus { display: none; }
+:root[data-view="qc"] .container,
+:root[data-view="timing"] .container { max-width: 760px; }
+
 /* ------------------------------------------------------------------ cards & stepper */
 .card {
   min-width: 0;

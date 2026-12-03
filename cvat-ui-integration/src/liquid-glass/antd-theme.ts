@@ -23,7 +23,13 @@ export function getAntdTheme(): ThemeConfig | undefined {
     const accents = ACCENTS[dark ? 'dark' : 'light'];
     const accent = accents[root.dataset.lgTone ?? ''] ?? accents.aurora;
 
+    // antd's own animations (drawer, collapse, notification, select) have no
+    // reduced-motion guard; turn them off. The theme's popup and modal
+    // keyframes fall back to an opacity fade in liquid-glass.scss.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
     const shared = {
+        motion: !reduceMotion,
         colorPrimary: accent,
         colorInfo: accent,
         colorBgLayout: 'transparent',

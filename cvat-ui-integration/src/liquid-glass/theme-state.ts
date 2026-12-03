@@ -49,7 +49,30 @@ export function getThemeMode(): ThemeMode {
     return document.documentElement.dataset.lgMode === 'light' ? 'light' : 'dark';
 }
 
+type ViewTransitionDocument = Document & {
+    startViewTransition?: (update: () => Promise<void> | void) => unknown;
+};
+
+/**
+ * Switch dark / light. With View Transitions (and motion allowed) the whole page
+ * crossfades over 200ms instead of jumping in brightness; otherwise it switches at once.
+ */
 export function setThemeMode(mode: ThemeMode): void {
+    const doc = document as ViewTransitionDocument;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (typeof doc.startViewTransition !== 'function' || reduceMotion) {
+        applyThemeMode(mode);
+        return;
+    }
+    doc.startViewTransition(() => {
+        applyThemeMode(mode);
+        // The antd provider re-renders on the change event; give React a frame
+        // to commit before the new snapshot is taken.
+        return new Promise<void>((resolve) => { window.setTimeout(resolve, 32); });
+    });
+}
+
+function applyThemeMode(mode: ThemeMode): void {
     const root = document.documentElement;
     root.classList.add('cvat-lg-switching');
     root.dataset.lgMode = mode;

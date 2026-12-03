@@ -1,12 +1,19 @@
-// CVAT theme for the T019 build ("Liquid Glass" is the historical name of the switch).
+// CVAT theme for the T019 build ("Liquid Glass").
 // SPDX-License-Identifier: MIT
 //
 // Design pass guided by unslop by Damir Sokolovsky
-// (https://github.com/heydamir/unslop, CC BY 4.0).
+// (https://github.com/heydamir/unslop, CC BY 4.0); materials follow the
+// translucency rules of the apple-design skill (docs/UI_REBUILD_PLAN.md).
 //
 // Direction: the point cloud is the product, the chrome steps back.
-// - Neutral "Ink" surfaces in three steps (page, card, raised) and 1px hairlines
-//   instead of glass, rims, gradients and glows.
+// - Neutral "Ink" surfaces in three steps (page, card, raised) and 1px hairlines.
+// - Frosted glass only where something passes underneath: chips over the 3D
+//   canvas, popups, modals, drawers. Three tiers (thin / mid / thick); bigger
+//   surfaces are thicker. Never glass on glass. Sidebars, cards and the header
+//   stay solid (nothing scrolls under them in CVAT's layout).
+// - No ambient backgrounds, pointer effects, gradients, rims that glow.
+// - Solid fallbacks: no backdrop-filter support, prefers-reduced-transparency,
+//   prefers-contrast: more.
 // - One accent per tone, flat, used for state only: the active tool, selection,
 //   focus, checked controls, the best camera view.
 // - Depth: light mode gets two quiet shadows, dark mode only surface steps.
@@ -22,12 +29,13 @@
 // Tokens: light.
 // ---------------------------------------------------------------------------
 html.cvat-lg {
-    --lg-page: #f5f7fa;
+    --lg-page-base: #f5f7fa;
     --lg-card: #ffffff;
     --lg-raised: #eceff4;
     --lg-ink: #111827;
     --lg-ink-2: #4b5565;
     --lg-ink-3: #596275;
+    --lg-ink-vibrant: #3b4352;
     --lg-line: rgba(17, 24, 39, 8%);
     --lg-line-strong: rgba(17, 24, 39, 14%);
     --lg-control-border: rgba(17, 24, 39, 48%);
@@ -43,13 +51,29 @@ html.cvat-lg {
     --lg-primary-ink: #ffffff;
     --lg-primary-hover: #273244;
 
-    // Controls drawn over the (always dark) 3D canvas.
-    --lg-chip: rgba(17, 20, 28, 88%);
+    // Controls drawn over the (always dark) 3D canvas: thin dark glass in both modes.
+    --lg-chip: rgba(17, 20, 28, 62%);
+    --lg-chip-solid: rgba(17, 20, 28, 88%);
     --lg-chip-line: rgba(238, 240, 245, 12%);
     --lg-chip-hover: rgba(238, 240, 245, 12%);
 
     --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 5%);
     --lg-shadow-md: 0 8px 24px rgba(0, 0, 0, 6%);
+
+    // Glass tiers. Fill + filter; the *-solid values are the fallbacks.
+    // 80 / 84%: over the black canvas the worst case still keeps --lg-ink-2 near 4.5:1.
+    --lg-glass-mid: rgba(255, 255, 255, 80%);
+    --lg-glass-thick: rgba(255, 255, 255, 84%);
+    --lg-glass-mid-solid: var(--lg-card);
+    --lg-glass-thick-solid: var(--lg-card);
+    --lg-blur-thin: blur(12px) saturate(160%);
+    --lg-blur-mid: blur(20px) saturate(170%);
+    --lg-blur-thick: blur(28px) saturate(180%);
+    // A bright top edge: light catching the material.
+    --lg-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 60%);
+    --lg-glass-line: rgba(17, 24, 39, 10%);
+    --lg-glass-shadow-mid: 0 8px 24px rgba(15, 23, 42, 10%);
+    --lg-glass-shadow-thick: 0 18px 48px rgba(15, 23, 42, 16%);
 
     --lg-r-sm: 6px;
     --lg-r-ctl: 8px;
@@ -75,12 +99,13 @@ html.cvat-lg[data-lg-tone='sunset'] {
 // Tokens: dark (default).
 // ---------------------------------------------------------------------------
 html.cvat-lg[data-lg-mode='dark'] {
-    --lg-page: #0b0d14;
+    --lg-page-base: #0b0d14;
     --lg-card: #11141c;
     --lg-raised: #1a1e28;
     --lg-ink: #eef0f5;
     --lg-ink-2: #a3a9b8;
     --lg-ink-3: #8a93a8;
+    --lg-ink-vibrant: #c4c9d4;
     --lg-line: rgba(238, 240, 245, 8%);
     --lg-line-strong: rgba(238, 240, 245, 14%);
     --lg-control-border: rgba(238, 240, 245, 38%);
@@ -98,6 +123,15 @@ html.cvat-lg[data-lg-mode='dark'] {
     --lg-shadow-sm: none;
     --lg-shadow-md: none;
 
+    --lg-glass-mid: rgba(26, 30, 40, 80%);
+    --lg-glass-thick: rgba(17, 20, 28, 84%);
+    --lg-glass-mid-solid: var(--lg-raised);
+    --lg-glass-thick-solid: var(--lg-card);
+    --lg-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 10%);
+    --lg-glass-line: rgba(238, 240, 245, 12%);
+    --lg-glass-shadow-mid: 0 8px 24px rgba(0, 0, 0, 35%);
+    --lg-glass-shadow-thick: 0 18px 48px rgba(0, 0, 0, 45%);
+
     color-scheme: dark;
 }
 
@@ -113,6 +147,50 @@ html.cvat-lg {
     --lg-accent-text: var(--lg-accent);
     --lg-accent-soft: color-mix(in srgb, var(--lg-accent) 14%, transparent);
     --lg-accent-line: color-mix(in srgb, var(--lg-accent) 55%, transparent);
+    // The page carries a faint, static wash of the tone: what the glass frosts.
+    --lg-page: color-mix(in srgb, var(--lg-accent) 3%, var(--lg-page-base));
+}
+
+// Solid materials: the flat surfaces replace every glass tier.
+@mixin lg-solid-materials {
+    --lg-glass-mid: var(--lg-glass-mid-solid);
+    --lg-glass-thick: var(--lg-glass-thick-solid);
+    --lg-chip: var(--lg-chip-solid);
+    --lg-blur-thin: none;
+    --lg-blur-mid: none;
+    --lg-blur-thick: none;
+}
+
+// Same specificity as the dark tokens and later in the file, so these win.
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html.cvat-lg[data-lg-mode] {
+        @include lg-solid-materials;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    html.cvat-lg[data-lg-mode] {
+        @include lg-solid-materials;
+    }
+}
+
+@media (prefers-contrast: more) {
+    html.cvat-lg[data-lg-mode] {
+        @include lg-solid-materials;
+
+        --lg-glass-line: var(--lg-control-border);
+        --lg-chip-line: rgba(238, 240, 245, 45%);
+    }
+}
+
+@mixin lg-glass($tier) {
+    background: var(--lg-glass-#{$tier});
+    -webkit-backdrop-filter: var(--lg-blur-#{$tier});
+    backdrop-filter: var(--lg-blur-#{$tier});
+
+    // Vibrancy: secondary text on a changing backdrop is one step stronger.
+    --lg-ink-2: var(--lg-ink-vibrant);
+    --lg-ink-3: var(--lg-ink-vibrant);
 }
 
 // Suppress transitions during a mode toggle so colours swap cleanly without smearing.
@@ -135,7 +213,9 @@ html.cvat-lg-switching *::after {
     color: #eef0f5;
     border: 0;
     background: var(--lg-chip);
-    box-shadow: 0 0 0 1px var(--lg-chip-line);
+    -webkit-backdrop-filter: var(--lg-blur-thin);
+    backdrop-filter: var(--lg-blur-thin);
+    box-shadow: 0 0 0 1px var(--lg-chip-line), inset 0 1px 0 rgba(255, 255, 255, 8%);
 }
 
 // ---------------------------------------------------------------------------
@@ -178,7 +258,15 @@ html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annota
 // CVAT paints the Menu button black and the Auto Label button antd blue: both
 // become ordinary header buttons.
 html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn.cvat-annotation-header-menu-button {
-    background: var(--lg-raised);
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--lg-ink);
+}
+
+html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn.cvat-annotation-header-menu-button:hover {
+    border-color: transparent;
+    background: var(--lg-hover);
     color: var(--lg-ink);
 }
 
@@ -198,6 +286,119 @@ html.cvat-lg .cvat-player-slider .ant-slider-handle {
 html.cvat-lg .ant-btn.cvat-header-button:hover,
 html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button:hover {
     background: var(--lg-hover);
+}
+
+// Annotation top bar: three groups. Left: Menu / Save / Undo / Redo. Centre:
+// the player. Right: Auto Label / Auto QC / Timing, the view buttons and the
+// workspace. The side groups keep their size; the player takes what is left
+// and its slider gives way first (350px down to 140px). Below 1280px the
+// header buttons drop their visible labels; the names stay for screen
+// readers and in the tooltips.
+html.cvat-lg .cvat-annotation-header-left-group,
+html.cvat-lg .cvat-annotation-header-right-group {
+    flex: 0 0 auto;
+}
+
+// contain: inline-size keeps the player's content out of the page's
+// min-content width, so it fills the space instead of widening the page.
+html.cvat-lg .cvat-annotation-header-player-group {
+    display: flex;
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    contain: inline-size;
+
+    // The row fills the group (centred), so the controls get their 350px basis
+    // instead of shrinking to the filename row's width.
+    > .ant-row {
+        flex: 1 1 auto;
+        flex-wrap: nowrap;
+        justify-content: center;
+        min-width: 0;
+    }
+}
+
+html.cvat-lg .cvat-player-controls {
+    flex: 0 1 350px;
+    min-width: 140px;
+
+    > .ant-row {
+        flex-wrap: nowrap;
+    }
+
+    > .ant-row:first-child > .ant-col {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+}
+
+html.cvat-lg .cvat-player-slider.ant-slider,
+html.cvat-lg .cvat-player-slider-progress {
+    width: 100%;
+}
+
+// The inner span already ellipsises; the wrapper must not clip (it is only 8px tall).
+html.cvat-lg .cvat-player-filename-wrapper {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+@media (max-width: 1279px) {
+    html.cvat-lg .ant-layout-header.cvat-annotation-header .ant-btn-link.cvat-annotation-header-button,
+    html.cvat-lg .ant-layout-header.cvat-annotation-header .cvat-annotation-header-left-group > .cvat-annotation-header-button.cvat-annotation-header-menu-button {
+        width: 40px;
+        min-width: 0;
+        margin: 0 2px;
+        padding: 0;
+    }
+
+    // Visually hidden, still the button's accessible name.
+    html.cvat-lg .ant-layout-header.cvat-annotation-header .cvat-annotation-header-button > span:not(.anticon) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    html.cvat-lg .cvat-player-buttons > span {
+        margin: 0 2px;
+    }
+
+    html.cvat-lg .cvat-player-frame-actions.ant-col-offset-1 {
+        margin-inline-start: 8px;
+    }
+
+    html.cvat-lg .cvat-workspace-selector {
+        width: 112px;
+    }
+
+    // Global header (every page): it needs 1100px at full size, which pushed
+    // the whole page sideways at 1024. Tighter nav spacing, the user menu
+    // shows only its icon (the name stays for screen readers and is in the
+    // menu itself).
+    html.cvat-lg .cvat-left-header > .ant-btn.ant-btn-link {
+        margin-right: 2px;
+        padding: 0 10px;
+    }
+
+    html.cvat-lg .cvat-left-header > .cvat-logo-icon {
+        margin: 0 12px;
+    }
+
+    html.cvat-lg .cvat-right-header > .ant-btn.cvat-header-button {
+        margin-right: 2px;
+    }
+
+    html.cvat-lg .cvat-header-menu-user-dropdown > .ant-row {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -501,7 +702,7 @@ html.cvat-lg .cvat-canvas-grid-item {
 }
 
 // ---------------------------------------------------------------------------
-// Controls over the 3D canvas: near-opaque ink chips, no blur.
+// Controls over the 3D canvas: thin dark glass (the point cloud moves under it).
 // ---------------------------------------------------------------------------
 html.cvat-lg .cvat-grid-layout-common-setups {
     border-radius: 0 0 var(--lg-r-ctl) var(--lg-r-ctl);
@@ -513,8 +714,10 @@ html.cvat-lg .cvat-grid-layout-common-setups {
     }
 }
 
-html.cvat-lg .ant-btn.cvat-canvas3d-perspective-directions-icon,
-html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn {
+// .ant-btn twice: outranks the generic `.ant-btn-default:not(:disabled)` control
+// rule further down, which would otherwise paint these chips with --lg-input.
+html.cvat-lg .ant-btn.ant-btn.cvat-canvas3d-perspective-directions-icon,
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn.ant-btn {
     border-radius: var(--lg-r-ctl);
     transition: background-color var(--lg-fast) var(--lg-ease);
 
@@ -525,10 +728,10 @@ html.cvat-lg .cvat-canvas3d-perspective-arrow-directions-icons-color {
     color: #eef0f5;
 }
 
-html.cvat-lg .ant-btn.cvat-canvas3d-perspective-directions-icon:hover,
-html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn:hover {
+html.cvat-lg .ant-btn.ant-btn.cvat-canvas3d-perspective-directions-icon:hover,
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn.ant-btn:hover {
     color: #ffffff;
-    background: #262b38;
+    background: rgba(38, 43, 56, 82%);
 }
 
 html.cvat-lg .cvat-vf-ego-panel {
@@ -547,7 +750,7 @@ html.cvat-lg .cvat-vf-ego-panel {
 }
 
 // ---------------------------------------------------------------------------
-// Popups: raised surface, hairline, light shadow in light mode.
+// Popups: mid glass (they float over anything), hairline, bright top edge.
 // ---------------------------------------------------------------------------
 html.cvat-lg .ant-dropdown .ant-dropdown-menu,
 html.cvat-lg .ant-dropdown-menu-submenu .ant-dropdown-menu,
@@ -557,20 +760,15 @@ html.cvat-lg .ant-popover .ant-popover-inner,
 html.cvat-lg .ant-notification .ant-notification-notice,
 html.cvat-lg .ant-message .ant-message-notice-content {
     border-radius: var(--lg-r-card);
-    background: var(--lg-card);
-    box-shadow: 0 0 0 1px var(--lg-line-strong), var(--lg-shadow-md);
+    box-shadow: 0 0 0 1px var(--lg-glass-line), var(--lg-glass-edge), var(--lg-glass-shadow-mid);
+
+    @include lg-glass(mid);
 }
 
-html.cvat-lg[data-lg-mode='dark'] {
-    .ant-dropdown .ant-dropdown-menu,
-    .ant-dropdown-menu-submenu .ant-dropdown-menu,
-    .ant-select-dropdown,
-    .ant-picker-dropdown .ant-picker-panel-container,
-    .ant-popover .ant-popover-inner,
-    .ant-notification .ant-notification-notice,
-    .ant-message .ant-message-notice-content {
-        background: var(--lg-raised);
-    }
+// Nested panels inside a glass popup stay transparent: never glass on glass.
+html.cvat-lg .ant-picker-dropdown .ant-picker-panel,
+html.cvat-lg .ant-popover .ant-popover-inner .ant-card {
+    background: transparent;
 }
 
 // Menus inside a 12px popup with 4px padding: items are 8px.
@@ -579,11 +777,20 @@ html.cvat-lg .ant-select-item {
     border-radius: var(--lg-r-ctl);
 }
 
+// Tooltips are dark in both modes; 80% keeps white text legible over a white page.
 html.cvat-lg .ant-tooltip .ant-tooltip-inner {
     border-radius: var(--lg-r-sm);
-    background: #1a1e28;
+    background: rgba(26, 30, 40, 80%);
+    -webkit-backdrop-filter: var(--lg-blur-thin);
+    backdrop-filter: var(--lg-blur-thin);
     color: #eef0f5;
     box-shadow: 0 0 0 1px rgba(238, 240, 245, 10%);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    html.cvat-lg .ant-tooltip .ant-tooltip-inner {
+        background: #1a1e28;
+    }
 }
 
 html.cvat-lg .ant-popover-arrow,
@@ -593,12 +800,14 @@ html.cvat-lg .ant-dropdown-arrow {
 }
 
 // ---------------------------------------------------------------------------
-// Sheets: modals and drawers (incl. Auto Label).
+// Sheets: thick glass. A modal blocks, so its scrim dims the page (dim to
+// focus); a drawer such as Auto Label runs beside the work, so it has no scrim.
 // ---------------------------------------------------------------------------
 html.cvat-lg .ant-modal .ant-modal-content {
     border-radius: var(--lg-r-sheet);
-    background: var(--lg-card);
-    box-shadow: 0 0 0 1px var(--lg-line-strong), var(--lg-shadow-md);
+    box-shadow: 0 0 0 1px var(--lg-glass-line), var(--lg-glass-edge), var(--lg-glass-shadow-thick);
+
+    @include lg-glass(thick);
 }
 
 html.cvat-lg .ant-modal .ant-modal-header,
@@ -612,22 +821,26 @@ html.cvat-lg .ant-drawer .ant-drawer-header {
 }
 
 html.cvat-lg .ant-drawer .ant-drawer-content {
-    background: var(--lg-page);
-    box-shadow: none;
+    box-shadow: var(--lg-glass-edge);
+
+    @include lg-glass(thick);
 }
 
 html.cvat-lg .ant-drawer-right > .ant-drawer-content-wrapper {
-    box-shadow: -1px 0 0 var(--lg-line-strong), var(--lg-shadow-md);
+    box-shadow: -1px 0 0 var(--lg-glass-line), var(--lg-glass-shadow-thick);
 }
 
-html.cvat-lg .ant-modal-mask,
-html.cvat-lg .ant-drawer-mask {
+html.cvat-lg .ant-modal-mask {
     background: rgba(17, 24, 39, 28%);
 }
 
-html.cvat-lg[data-lg-mode='dark'] .ant-modal-mask,
-html.cvat-lg[data-lg-mode='dark'] .ant-drawer-mask {
+html.cvat-lg[data-lg-mode='dark'] .ant-modal-mask {
     background: rgba(0, 0, 0, 50%);
+}
+
+// The mask still catches the click that closes the drawer; it just stops dimming.
+html.cvat-lg .ant-drawer-mask {
+    background: transparent;
 }
 
 // ---------------------------------------------------------------------------
@@ -1643,4 +1856,281 @@ html.cvat-lg .cvat-context-image-best-tag.cvat-context-image-sees-tag {
     background: var(--lg-accent-soft);
     color: var(--lg-accent-text);
     box-shadow: none;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: states and motion.
+// Rules: nothing animates on actions repeated all day (frame change, tool,
+// object selection, shortcuts). Things that appear (popups, modals) arrive in
+// 150ms and leave in 100ms. Reduced motion keeps only opacity.
+// ---------------------------------------------------------------------------
+
+// Used by the ui-rebuild patch whether or not the theme is on.
+.cvat-lg-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.cvat-objects-sidebar-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 24px 16px;
+    text-align: center;
+    text-wrap: pretty;
+}
+
+@keyframes lg-pop-in {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+@keyframes lg-pop-out {
+    to {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+// Large surfaces move less: a modal grows from 0.98, a popup from 0.97.
+@keyframes lg-pop-in-large {
+    from {
+        opacity: 0;
+        transform: scale(0.98);
+    }
+}
+
+@keyframes lg-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes lg-fade-out {
+    to {
+        opacity: 0;
+    }
+}
+
+// Popups (tooltip, popover, dropdown, select) and modals. antd keeps its own
+// motion classes and transform-origin (the trigger side for popups); only
+// the keyframes and timing change: no scale(0) / scaleY(0.8) start.
+// !important: antd's Select and Dropdown motion selectors carry four classes.
+html.cvat-lg {
+    .ant-zoom-big-fast-enter.ant-zoom-big-fast-enter-active,
+    .ant-zoom-big-fast-appear.ant-zoom-big-fast-appear-active,
+    .ant-zoom-big-enter.ant-zoom-big-enter-active,
+    .ant-zoom-big-appear.ant-zoom-big-appear-active,
+    .ant-slide-up-enter.ant-slide-up-enter-active,
+    .ant-slide-up-appear.ant-slide-up-appear-active,
+    .ant-slide-down-enter.ant-slide-down-enter-active,
+    .ant-slide-down-appear.ant-slide-down-appear-active,
+    .ant-modal.ant-zoom-enter.ant-zoom-enter-active,
+    .ant-modal.ant-zoom-appear.ant-zoom-appear-active {
+        animation-name: lg-pop-in !important;
+        animation-duration: 150ms !important;
+        animation-timing-function: var(--lg-ease) !important;
+        animation-fill-mode: both !important;
+    }
+
+    .ant-zoom-big-fast-leave.ant-zoom-big-fast-leave-active,
+    .ant-zoom-big-leave.ant-zoom-big-leave-active,
+    .ant-slide-up-leave.ant-slide-up-leave-active,
+    .ant-slide-down-leave.ant-slide-down-leave-active,
+    .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+        animation-name: lg-pop-out !important;
+        animation-duration: 100ms !important;
+        animation-timing-function: ease-out !important;
+        animation-fill-mode: both !important;
+    }
+
+    .ant-modal.ant-zoom-enter.ant-zoom-enter-active,
+    .ant-modal.ant-zoom-appear.ant-zoom-appear-active {
+        animation-name: lg-pop-in-large !important;
+    }
+
+    // A modal is not anchored to its trigger: it grows from its own centre.
+    .ant-modal.ant-zoom-enter,
+    .ant-modal.ant-zoom-appear,
+    .ant-modal.ant-zoom-leave {
+        transform-origin: center !important;
+    }
+
+    // Moving along a row of buttons: the next tooltip is already "warm".
+    .ant-tooltip.cvat-tooltip-instant {
+        animation-duration: 0s !important;
+    }
+}
+
+// Press feedback on buttons, not on the canvas chips (camera moves are
+// pressed many times in a row) or the player.
+html.cvat-lg .ant-btn:not(:disabled):not(.cvat-canvas3d-perspective-directions-icon):active {
+    scale: 0.97;
+}
+
+html.cvat-lg .cvat-canvas3d-perspective-arrow-directions .ant-btn:active {
+    scale: none;
+}
+
+// Dark / light: the page crossfades (see setThemeMode).
+html.cvat-lg::view-transition-old(root),
+html.cvat-lg::view-transition-new(root) {
+    animation-duration: 200ms;
+    animation-timing-function: ease;
+}
+
+// Frame change. CVAT covers all four views with a half-opaque layer and a
+// spinner on every frame change, so F / D flashes the canvas. The layer stays
+// (it blocks input until the frame is ready) but is clear; the old frame stays
+// visible, and only the perspective view shows a small chip, and only when
+// the frame takes longer than 300ms.
+html.cvat-lg .cvat-canvas3d-perspective .cvat-spinner-container,
+html.cvat-lg .cvat-canvas3d-orthographic-view .cvat-spinner-container {
+    background: transparent;
+    opacity: 1;
+}
+
+html.cvat-lg .cvat-canvas3d-orthographic-view .cvat-spinner-container .cvat-spinner {
+    display: none;
+}
+
+html.cvat-lg .cvat-canvas3d-perspective .cvat-spinner-container .cvat-spinner {
+    @include lg-chip;
+
+    top: 12px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px 4px 10px;
+    border-radius: var(--lg-r-ctl);
+    font-size: 12px;
+    transform: translateX(-50%);
+    animation: lg-fade-in 150ms var(--lg-ease) 300ms both;
+
+    .ant-spin-dot {
+        font-size: 14px;
+    }
+
+    &::after {
+        content: 'Loading frame';
+    }
+}
+
+// Saving. CVAT opens a blocking modal for every save; it still blocks input
+// at once, but only becomes visible when the save takes longer than 400ms,
+// so Ctrl+S on a small job does not flash a dialog.
+// (Selector outranks the popup / modal keyframes above, which are !important too.)
+html.cvat-lg .ant-modal-root:has(.cvat-saving-job-modal) .ant-modal-mask,
+html.cvat-lg .ant-modal-root .ant-modal.cvat-saving-job-modal[class] {
+    animation: lg-fade-in 150ms var(--lg-ease) 400ms both !important;
+}
+
+// Save / Saving… / Saved keep one width (labels are shown from 1280px).
+@media (min-width: 1280px) {
+    html.cvat-lg .ant-layout-header.cvat-annotation-header .cvat-annotation-header-save-button {
+        min-width: 104px;
+    }
+}
+
+// Notifications open under the header (and the annotation top bar) instead of
+// over their buttons.
+html.cvat-lg .ant-notification.ant-notification-topRight {
+    top: 56px !important;
+}
+
+html.cvat-lg body:has(.cvat-annotation-page) .ant-notification.ant-notification-topRight {
+    top: 104px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html.cvat-lg {
+        .ant-zoom-big-fast-enter.ant-zoom-big-fast-enter-active,
+        .ant-zoom-big-fast-appear.ant-zoom-big-fast-appear-active,
+        .ant-zoom-big-enter.ant-zoom-big-enter-active,
+        .ant-zoom-big-appear.ant-zoom-big-appear-active,
+        .ant-slide-up-enter.ant-slide-up-enter-active,
+        .ant-slide-up-appear.ant-slide-up-appear-active,
+        .ant-slide-down-enter.ant-slide-down-enter-active,
+        .ant-slide-down-appear.ant-slide-down-appear-active,
+        .ant-modal.ant-zoom-enter.ant-zoom-enter-active,
+        .ant-modal.ant-zoom-appear.ant-zoom-appear-active {
+            animation-name: lg-fade-in !important;
+        }
+
+        .ant-zoom-big-fast-leave.ant-zoom-big-fast-leave-active,
+        .ant-zoom-big-leave.ant-zoom-big-leave-active,
+        .ant-slide-up-leave.ant-slide-up-leave-active,
+        .ant-slide-down-leave.ant-slide-down-leave-active,
+        .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+            animation-name: lg-fade-out !important;
+        }
+
+        .ant-btn:active {
+            scale: none;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: keyboard focus on the icon controls made into buttons by
+// a11y-controls.ts, and reflow below 1024px.
+// ---------------------------------------------------------------------------
+[data-lg-button]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+html.cvat-lg [data-lg-button]:focus-visible {
+    outline-color: var(--lg-accent);
+}
+
+// CVAT fixes the page at 1024px (#root min-width), so list pages scroll
+// sideways at 768px and at 200% zoom. The annotation page keeps that minimum
+// (it is a desktop tool); other pages reflow: the header and the filter rows
+// wrap instead of widening the page.
+@media (max-width: 1023px) {
+    html.cvat-lg #root:not(:has(.cvat-annotation-page)) {
+        min-width: 0;
+    }
+
+    html.cvat-lg body:not(:has(.cvat-annotation-page)) .cvat-header.ant-layout-header {
+        flex-wrap: wrap;
+        align-items: center;
+        height: auto;
+        min-height: 48px;
+        padding-block: 4px;
+        line-height: 40px;
+    }
+
+    html.cvat-lg body:not(:has(.cvat-annotation-page)) .cvat-left-header {
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        align-items: center;
+        min-width: 0;
+    }
+
+    html.cvat-lg body:not(:has(.cvat-annotation-page)) .cvat-right-header {
+        align-items: center;
+        margin-inline-start: auto;
+    }
+
+    html.cvat-lg [class*="-page-filters-wrapper"],
+    html.cvat-lg [class*="-page-filters-wrapper"] > div,
+    html.cvat-lg .cvat-jobs-page-top-bar > .ant-col > div,
+    html.cvat-lg .cvat-jobs-page-top-bar > .ant-col > div > div {
+        flex-wrap: wrap;
+        row-gap: 8px;
+    }
+
+    html.cvat-lg .cvat-actions-menu-button {
+        white-space: nowrap;
+    }
 }

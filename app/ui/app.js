@@ -917,10 +917,19 @@
     const qs = new URLSearchParams(window.location.search);
     const qTask = qs.get("task_id");
     const qJob = qs.get("job_id");
+    const view = document.documentElement.dataset.view;
+    if (view === "qc" || view === "timing") {
+      const name = view === "qc" ? "Auto QC" : "Review timing";
+      document.querySelector(".topbar h1").textContent = name;
+      document.title = name;
+    }
     if (qTask) el("inputTaskId").value = qTask;
     if (qJob) el("inputJobId").value = qJob;
     if (qTask || qJob) {
       await inspectTask();
+      // The Auto QC and Timing buttons in CVAT open straight onto their result.
+      if (view === "qc") await runQc();
+      else if (view === "timing") await refreshTiming();
     } else {
       show(el("taskPicker"));
     }

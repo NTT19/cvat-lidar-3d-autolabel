@@ -241,6 +241,16 @@ if [ "$BUILD_UI" -eq 1 ]; then
     echo "[UI 4c/5] Skipping review tools (--no-review-tools)."
   fi
 
+  # UI rebuild (docs/UI_REBUILD_PLAN.md): states and tooltips that CSS cannot do.
+  # Its styles live in liquid-glass.scss and its diff sits on top of review-tools.
+  if [ "$APPLY_GLASS" -eq 1 ] && [ "$APPLY_REVIEW_TOOLS" -eq 1 ] && [ -f "$SCRIPT_DIR/ui-rebuild.patch" ]; then
+    echo "[UI 4d/5] Applying UI rebuild (save state, empty object list, tooltips, error messages)..."
+    git -C "$STAGE_DIR" apply --check "$SCRIPT_DIR/ui-rebuild.patch"
+    git -C "$STAGE_DIR" apply "$SCRIPT_DIR/ui-rebuild.patch"
+  else
+    echo "[UI 4d/5] Skipping UI rebuild (needs the theme and review tools)."
+  fi
+
   cp "$SCRIPT_DIR/Dockerfile.cvat-ui" "$STAGE_DIR/Dockerfile.cvat-ui"
 
   if [ -n "$STAGE_ONLY_DIR" ]; then

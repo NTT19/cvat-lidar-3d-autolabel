@@ -11,7 +11,11 @@
 import './liquid-glass.scss';
 import { initThemeState } from './theme-state';
 import { enableSegmented } from './segmented';
+import { enableA11yControls } from './a11y-controls';
 
 if (initThemeState()) {
     enableSegmented();
 }
+
+// Keyboard access and names for CVAT's icon controls, with or without the theme.
+enableA11yControls();

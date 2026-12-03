@@ -33,6 +33,10 @@
         if (event.key === null || String(event.key).indexOf("cvat.liquidGlass") === 0) apply();
       });
       if (window.parent !== window) root.dataset.lgEmbedded = "";
+      // CVAT opens one panel per button: ?view=label (run + upload), qc or timing.
+      // Without it (a plain /autolabel tab) every section shows.
+      var view = qs.get("view");
+      if (["label", "qc", "timing"].indexOf(view) >= 0) root.dataset.view = view;
     })();
   </script>
   <link rel="stylesheet" href="static/styles.css" />
