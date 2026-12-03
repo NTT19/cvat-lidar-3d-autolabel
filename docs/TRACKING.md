@@ -72,10 +72,52 @@ nên ngưỡng của người cao hơn.
   không đổi theo thời gian.
 - Đặt lại tâm từng frame bám theo mặt hướng về cảm biến và giữ đáy hộp trên mặt đất.
 
-## 4. Đo
+## 4. Dọn cuối chuỗi
 
-- `evaluate_temporal_and_overlap` (`nuscenes_eval.py`) đếm số cặp xe còn chồng nhau sau gộp và độ
-  nhảy hướng của xe đứng yên giữa hai frame liên tiếp.
+`postprocess_sequence` (`sequence_postprocess.py`) chạy sau frame neo, ngay trước khi ghi prelabel vào
+CVAT. Script eval (`scripts/nuscenes_tune_eval.py`) gọi đúng hàm này nên số đo khớp với cái người dùng thấy.
+
+1. **Bỏ track yếu** (`filter_weak_tracks`, chỉ cho nuScenes có camera). Track có độ tin cậy trung bình dưới
+   ngưỡng của class thì bỏ cả track. Xét theo track chứ không theo từng hộp, nên track thật có vài frame
+   yếu vẫn được giữ.
+
+| Class | Ngưỡng | | Class | Ngưỡng |
+| --- | --- | --- | --- | --- |
+| car | 0.35 | | pedestrian | 0.25 |
+| truck | 0.45 | | motorcycle | 0.25 |
+| bus | 0.55 | | bicycle | 0.38 |
+| traffic_cone | 0.20 | | barrier, trailer, construction_vehicle | không lọc |
+
+   Mỗi ngưỡng là giá trị cho F1 @ 2 m cao nhất của class đó trên 8 scene mini_train. Luật "bỏ track ngắn"
+   đã thử và làm F1 giảm nên không dùng.
+2. **Gỡ hộp va chạm** (`resolve_overlaps`). Frame neo đổi kích thước và tâm hộp *sau* NMS của tracker, nên
+   có thể tạo ra hộp chồng nhau; bước này gỡ lại. Trong mỗi frame, hộp mạnh hơn được giữ (có điểm LiDAR,
+   rồi độ tin cậy trung bình của track, track ≥ 3 frame được cộng 0.15). Luật va chạm (`boxes_conflict`)
+   gồm các cặp ở mục 1 cộng thêm các cặp NMS chưa có: xe 2 bánh nằm trong xe (IoS ≥ 0.30), hai barrier
+   (IoU ≥ 0.20 hoặc IoS ≥ 0.40), barrier với xe 2 bánh (IoS ≥ 0.40).
+
+Kết quả trên mini_val (2 scene không dùng để chỉnh, 81 frame):
+
+| | Precision | Recall | F1 @ 2 m | mAP | Cặp va chạm nặng* | Cặp chạm nhau* |
+| --- | --- | --- | --- | --- | --- | --- |
+| Trước (tracker + frame neo) | 0.737 | 0.630 | 0.679 | 0.406 | 36 | 105 |
+| Sau (+ bỏ track yếu + gỡ va chạm) | 0.799 | 0.620 | 0.698 | 0.403 | 4 | 54 |
+
+\* Phần giao 3D chiếm ≥ 30% (nặng) hoặc ≥ 10% (chạm) thể tích hộp nhỏ hơn, mọi cặp class. GT nuScenes
+cũng có cặp "chạm" (người đứng sát nhau, barrier sát xe) nhưng không có cặp xe–xe hay xe 2 bánh–xe nào.
+
+Trên mini_val, tắt frame neo cho F1 0.712 và mAP 0.421 (trên mini_train hai cách ngang nhau). Frame neo
+vẫn bật mặc định vì nó giữ kích thước một vật không đổi suốt track.
+
+Khi upload lại, dashboard mặc định thay auto-label cũ trong các frame đó (`replace_auto_only`), và ở chế
+độ `safe_append` một cuboid mới chồng ≥ 50% IoU lên cuboid đã có sẽ bị bỏ qua dù khác label, để chạy lại
+không tạo ra hộp chồng lên lần trước.
+
+## 5. Đo
+
+- `evaluate_temporal_and_overlap` (`nuscenes_eval.py`) đếm số cặp xe còn chồng nhau sau gộp, số cặp hộp
+  va chạm theo `boxes_conflict` (`conflict_pairs`, mọi cặp class) và độ nhảy hướng của xe đứng yên giữa hai
+  frame liên tiếp.
 - `evaluate_nuscenes` báo tỷ lệ lật 180° theo class, theo khoảng cách và riêng cho vật đứng yên.
 - Auto QC (`qc_rules.py`, luật `track_flip`) bắt các lần hướng nhảy hơn 150° trong cùng một track trên
   nhãn đã duyệt.
