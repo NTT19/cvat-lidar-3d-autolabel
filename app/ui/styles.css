@@ -679,6 +679,10 @@ input[type="checkbox"] {
   color: var(--ink-2);
 }
 
+.download-progress {
+  margin-top: 8px;
+}
+
 .proc-meta {
   display: flex;
   justify-content: space-between;
@@ -713,6 +717,22 @@ input[type="checkbox"] {
   color: var(--ink);
   background: var(--raised);
   overflow-wrap: anywhere;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+@starting-style {
+  .alert:not(.hidden) {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.alert.is-leaving {
+  opacity: 0;
+  transform: translateY(2px);
+  transition-duration: 100ms;
 }
 
 .alert::before {
@@ -814,6 +834,17 @@ input[type="checkbox"] {
 }
 .qc-issues:empty { display: none; }
 
+@keyframes qc-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .qc-issue {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
@@ -822,8 +853,19 @@ input[type="checkbox"] {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);
   cursor: pointer;
+  animation: qc-item-enter var(--dur) var(--ease) both;
   transition: background-color var(--dur) var(--ease);
 }
+
+.qc-issue:nth-child(1) { animation-delay: 0ms; }
+.qc-issue:nth-child(2) { animation-delay: 20ms; }
+.qc-issue:nth-child(3) { animation-delay: 40ms; }
+.qc-issue:nth-child(4) { animation-delay: 60ms; }
+.qc-issue:nth-child(5) { animation-delay: 80ms; }
+.qc-issue:nth-child(6) { animation-delay: 100ms; }
+.qc-issue:nth-child(7) { animation-delay: 120ms; }
+.qc-issue:nth-child(8) { animation-delay: 140ms; }
+.qc-issue:nth-child(n + 9) { animation-delay: 0ms; }
 
 .qc-issue:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .qc-sev { grid-row: span 2; align-self: center; font-size: 0.8125rem; font-weight: 600; }
@@ -962,8 +1004,32 @@ dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+  .btn:not(:disabled):active {
+    transform: none;
+  }
+
+  .fold-chevron,
+  .progress-fill {
+    transition-duration: 0.01ms;
+  }
+
+  .fold-panel {
+    transition: opacity 100ms ease;
+  }
+
+  .alert,
+  .alert.is-leaving {
+    transform: none;
+    transition: opacity 100ms ease;
+  }
+
+  @starting-style {
+    .alert:not(.hidden) {
+      transform: none;
+    }
+  }
+
+  .qc-issue {
+    animation: none;
   }
 }

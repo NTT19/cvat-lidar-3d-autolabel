@@ -299,21 +299,57 @@
   async function downloadSelectedModel() {
     const m = selectedModel();
     if (!m) return;
-    el("downloadModelBtn").disabled = true;
-    await api(`/api/models/${encodeURIComponent(m.id)}/download`, {
-      method: "POST",
-      body: JSON.stringify({ confirmed: true, async_download: true }),
-    });
-    if (state.dlTimer) clearInterval(state.dlTimer);
-    state.dlTimer = setInterval(async () => {
-      const prog = await api(`/api/models/${encodeURIComponent(m.id)}/download`);
-      el("downloadProgressText").textContent = `${prog.percent}% ${prog.error || ""}`;
-      if (prog.status === "completed" || prog.status === "failed") {
-        clearInterval(state.dlTimer);
-        el("downloadModelBtn").disabled = false;
-        if (prog.status === "completed") await inspectTask();
-      }
-    }, 1000);
+    const btn = el("downloadModelBtn");
+    const progWrap = el("modelDownloadProgressWrap");
+    const fill = el("modelDownloadFill");
+    const txt = el("downloadProgressText");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = "Downloading…";
+    show(progWrap);
+    txt.textContent = "0%";
+    if (fill) fill.style.setProperty("--progress", "0");
+
+    try {
+      await api(`/api/models/${encodeURIComponent(m.id)}/download`, {
+        method: "POST",
+        body: JSON.stringify({ confirmed: true, async_download: true }),
+      });
+      if (state.dlTimer) clearInterval(state.dlTimer);
+      state.dlTimer = setInterval(async () => {
+        try {
+          const prog = await api(`/api/models/${encodeURIComponent(m.id)}/download`);
+          const pct = Math.max(0, Math.min(100, Number(prog.percent) || 0));
+          if (fill) fill.style.setProperty("--progress", String(pct / 100));
+          txt.textContent = `${pct}%${prog.error ? ` · ${prog.error}` : ""}`;
+          if (prog.status === "completed") {
+            clearInterval(state.dlTimer);
+            btn.disabled = false;
+            btn.removeAttribute("aria-busy");
+            btn.textContent = "Download";
+            await inspectTask();
+          } else if (prog.status === "failed") {
+            clearInterval(state.dlTimer);
+            btn.disabled = false;
+            btn.removeAttribute("aria-busy");
+            btn.textContent = "Retry download";
+            setOverallStatus("error", "Download failed");
+          }
+        } catch (pollErr) {
+          clearInterval(state.dlTimer);
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          btn.textContent = "Retry download";
+          txt.textContent = pollErr.message;
+        }
+      }, 1000);
+    } catch (err) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.textContent = "Retry download";
+      txt.textContent = err.message;
+      setOverallStatus("error", "Download failed");
+    }
   }
 
   // ---------------------------------------------------------------- Run
@@ -848,6 +884,14 @@
   el("refreshTimingBtn").addEventListener("click", refreshTiming);
 
   el("inspectTaskBtn").addEventListener("click", inspectTask);
+  for (const id of ["inputTaskId", "inputJobId"]) {
+    el(id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        inspectTask();
+      }
+    });
+  }
   el("downloadModelBtn").addEventListener("click", downloadSelectedModel);
   el("startJobBtn").addEventListener("click", startJob);
   el("stopJobBtn").addEventListener("click", stopJob);

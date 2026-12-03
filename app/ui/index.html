@@ -107,10 +107,17 @@
               <div id="capabilityNotice" class="alert alert-warn hidden"></div>
 
               <div id="modelDownloadBox" class="alert alert-warn hidden">
-                <span id="modelNotes">Model weights are not on this machine yet.</span>
+                <div class="alert-msg">
+                  <span id="modelNotes">Model weights are not on this machine yet.</span>
+                  <div id="modelDownloadProgressWrap" class="progress-wrap download-progress hidden">
+                    <div class="progress-track" aria-hidden="true">
+                      <div id="modelDownloadFill" class="progress-fill"></div>
+                    </div>
+                    <span id="downloadProgressText" class="status-text mono">0%</span>
+                  </div>
+                </div>
                 <div class="inline-actions">
-                  <button id="downloadModelBtn" class="btn btn-secondary" type="button">Download</button>
-                  <span id="downloadProgressText" class="status-text mono"></span>
+                  <button id="downloadModelBtn" class="btn btn-sm btn-secondary" type="button">Download</button>
                 </div>
               </div>
 
@@ -200,7 +207,7 @@
                   <div class="row-actions">
                     <button id="uploadBtn" class="btn btn-primary" type="button" disabled>Upload</button>
                     <button id="rollbackBtn" class="btn btn-danger-outline" type="button" disabled>Undo upload</button>
-                    <span id="uploadDisabledReason" class="inline-reason hidden"></span>
+                    <span id="uploadDisabledReason" class="inline-reason">Run auto-labeling first.</span>
                   </div>
                   <div id="uploadFeedback" class="alert hidden"></div>
                 </div>
