@@ -6,6 +6,7 @@ AUTOLABEL_ROOT="${AUTOLABEL_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 
 CVAT_VERSION="${CVAT_VERSION:-v2.74.1}"
 CVAT_REPO_URL="${CVAT_REPO_URL:-https://github.com/cvat-ai/cvat.git}"
+DOCKERHUB_USERNAME="${DOCKERHUB_USERNAME:-}"
 GHCR_OWNER="${GHCR_OWNER:-hungtun}"
 
 if [ -z "${CVAT_DIR:-}" ]; then
@@ -107,6 +108,7 @@ Environment overrides:
                                  (default: ../cvat, ~/cvat-day2, or auto-cloned to .cvat-upstream)
   CVAT_VERSION                   CVAT upstream git tag to clone (default: v2.74.1)
   CVAT_REPO_URL                  CVAT upstream git URL (default: https://github.com/cvat-ai/cvat.git)
+  DOCKERHUB_USERNAME             Docker Hub namespace for --pull (takes precedence over GHCR_OWNER)
   GHCR_OWNER                     GitHub owner/org for --pull GHCR images (default: hungtun)
   VF_PATCH                       Optional path to vf-ego-vehicle.patch
   CVAT_AUTOLABEL_UI_IMAGE        UI image tag override
@@ -126,14 +128,19 @@ USAGE
 done
 
 if [ "$PULL_IMAGES" -eq 1 ]; then
+  if [ -n "$DOCKERHUB_USERNAME" ]; then
+    PULL_PREFIX="${DOCKERHUB_USERNAME}"
+  else
+    PULL_PREFIX="ghcr.io/${GHCR_OWNER}"
+  fi
   if [ -z "$USER_SET_UI_IMAGE" ]; then
-    UI_IMAGE_TAG="ghcr.io/${GHCR_OWNER}/cvat-ui:${CVAT_VERSION}-autolabel"
+    UI_IMAGE_TAG="${PULL_PREFIX}/cvat-ui:${CVAT_VERSION}-autolabel"
   fi
   if [ -z "$USER_SET_BACKEND_IMAGE" ]; then
     if [ "$USE_GPU" -eq 1 ]; then
-      BACKEND_IMAGE_TAG="ghcr.io/${GHCR_OWNER}/cvat-lidar-3d-backend:gpu"
+      BACKEND_IMAGE_TAG="${PULL_PREFIX}/cvat-lidar-3d-backend:gpu"
     else
-      BACKEND_IMAGE_TAG="ghcr.io/${GHCR_OWNER}/cvat-lidar-3d-backend:latest"
+      BACKEND_IMAGE_TAG="${PULL_PREFIX}/cvat-lidar-3d-backend:latest"
     fi
   fi
 fi
